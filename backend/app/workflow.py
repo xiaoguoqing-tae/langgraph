@@ -58,11 +58,16 @@ def select_type(state: WorkflowState) -> dict:
 
 async def search_type_notes(state: WorkflowState) -> dict:
     selected_type = state["selected_type"]
+    sample_note_ids = (
+        []
+        if selected_type["source"] == "xiaohongshu-mcp-feed+llm"
+        else selected_type["sample_note_ids"]
+    )
     notes = await source.search_notes(
         selected_type["name"],
         selected_type["keywords"],
         state["profile"]["trend_window_days"],
-        selected_type["sample_note_ids"],
+        sample_note_ids,
     )
     if selected_type["source"] == "custom":
         selected_type = {

@@ -146,13 +146,14 @@ def test_recommended_type_reuses_discovery_search_batch() -> None:
     assert samples
     assert search_tool.calls == 1
     assert detail_tool.calls == 0
-    assert len(notes) == 8
+    assert len(notes) == 1
     assert notes[0]["note_id"] == "note-11"
 
     hydrated = asyncio.run(source.hydrate_notes([notes[0]], ["通勤", "公式"]))
 
     assert detail_tool.calls == 1
     assert hydrated[0]["text"] == "真实正文 11"
+    assert hydrated[0]["match_reason"] == notes[0]["match_reason"]
 
 
 def test_custom_type_runs_one_new_search() -> None:

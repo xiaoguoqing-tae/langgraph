@@ -1,3 +1,4 @@
+import asyncio
 from types import SimpleNamespace
 
 import pytest
@@ -36,6 +37,7 @@ class TestContentSource:
         window_days: int,
         sample_note_ids: list[str] | None = None,
     ) -> list[dict]:
+        self.last_sample_note_ids = sample_note_ids
         return [
             {
                 "note_id": f"note-{index}",
@@ -154,6 +156,7 @@ def test_complete_workflow_with_real_service_contracts() -> None:
     run = typed.json()
     assert run["stage"] == "select_notes"
     assert len(run["candidate_notes"]) == 8
+    assert workflow.source.last_sample_note_ids == run["selected_type"]["sample_note_ids"]
 
     generated = client.post(
         f"/api/runs/{run['run_id']}/notes",
@@ -167,3 +170,31 @@ def test_complete_workflow_with_real_service_contracts() -> None:
     assert run["draft"]["publish_payload"]["content_type"] == "image_text"
     assert run["draft"]["cta"] in run["draft"]["publish_payload"]["content"]
     assert run["review"]["originality"] == 91
+
+
+def test_feed_fallback_type_runs_a_fresh_keyword_search() -> None:
+    selected_type = {
+        "type_id": "fallback-type",
+        "source": "xiaohongshu-mcp-feed+llm",
+        "name": "男生穿搭｜清单结构",
+        "description": "降级推荐流提取的结构",
+        "audience_need": "穿搭新手",
+        "keywords": ["男生穿搭", "避坑清单"],
+        "hook_patterns": [],
+        "structure_patterns": [],
+        "trend_score": 80,
+        "growth": None,
+        "sample_count": 1,
+        "sample_note_ids": ["unrelated-feed-note"],
+    }
+
+    asyncio.run(
+        workflow.search_type_notes(
+            {
+                "selected_type": selected_type,
+                "profile": {"trend_window_days": 7},
+            }
+        )
+    )
+
+    assert workflow.source.last_sample_note_ids == []

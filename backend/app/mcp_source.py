@@ -376,22 +376,46 @@ class MCPContentSource:
             raise RuntimeError("xiaohongshu-mcp 未返回匹配的真实笔记")
 
         sample_order = {note_id: index for index, note_id in enumerate(sample_note_ids)}
+        specific_terms = [term.strip().lower() for term in keywords[1:] if term.strip()]
+
+        def relevance(card: dict[str, Any]) -> tuple[int, list[str]]:
+            text = f"{card.get('title', '')} {card.get('text', '')}".lower()
+            matched = []
+            for term in specific_terms:
+                pattern = re.escape(term).replace("x", ".+")
+                if re.search(pattern, text, flags=re.IGNORECASE):
+                    matched.append(term)
+            return len(matched), matched
+
         ranked = self._score_cards(list(candidates.values()))
         ranked.sort(
             key=lambda card: (
                 card["note_id"] in sample_order,
                 -sample_order.get(card["note_id"], len(sample_order)),
+                relevance(card)[0],
                 card["viral_score"],
             ),
             reverse=True,
         )
+        if sample_note_ids:
+            ranked = [
+                card
+                for card in ranked
+                if card["note_id"] in sample_order or relevance(card)[0] > 0
+            ]
         ranked = [card for card in ranked if card["title"]][:8]
         if not ranked:
             raise RuntimeError("真实搜索结果存在，但暂时没有可展示的笔记标题")
         for card in ranked:
             card["tags"] = keywords[:4]
+            _, matched_terms = relevance(card)
+            prefix = (
+                "模型归类样本"
+                if card["note_id"] in sample_order
+                else f"命中关键词：{'、'.join(matched_terms)}"
+            )
             card["match_reason"] = (
-                f"真实搜索结果：收藏 {card['collects']}、点赞 {card['likes']}、评论 {card['comments']}"
+                f"{prefix}；收藏 {card['collects']}、点赞 {card['likes']}、评论 {card['comments']}"
             )
             card.pop("_xsec_token", None)
             card.pop("_raw_engagement", None)
@@ -404,7 +428,7 @@ class MCPContentSource:
         hydrated_notes = []
         for note in notes:
             cached = self._recent_cards.get(note["note_id"])
-            card = dict(cached or note)
+            card = {**(cached or {}), **note}
             hydrated = await self._hydrate_card(card, keywords, detail_tool)
             self._recent_cards[hydrated["note_id"]] = dict(hydrated)
             hydrated.pop("_xsec_token", None)
