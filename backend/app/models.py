@@ -60,6 +60,7 @@ class TrendType(TypedDict):
     trend_score: int
     growth: int | None
     sample_count: int
+    sample_note_ids: list[str]
 
 
 class Note(TypedDict):

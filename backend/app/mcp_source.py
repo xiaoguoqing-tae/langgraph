@@ -28,6 +28,7 @@ class ContentSource(Protocol):
         type_name: str,
         keywords: list[str],
         window_days: int,
+        sample_note_ids: list[str] | None = None,
     ) -> list[Note]: ...
 
 
@@ -47,6 +48,8 @@ class MCPContentSource:
         self.mcp_url = mcp_url.rstrip("/")
         self.http_base_url = self.mcp_url.removesuffix("/mcp")
         self._tool_cache: dict[str, Any] | None = None
+        self._recent_cards: dict[str, dict[str, Any]] = {}
+        self._recent_batches: dict[str, list[str]] = {}
 
     async def _tools(self) -> dict[str, Any]:
         if self._tool_cache is not None:
@@ -207,7 +210,13 @@ class MCPContentSource:
             if card and card["note_id"] not in seen:
                 cards.append(card)
                 seen.add(card["note_id"])
-        return self._score_cards(cards)
+        ranked = self._score_cards(cards)
+        batch_ids = [card["note_id"] for card in ranked]
+        for card in ranked:
+            note_id = card["note_id"]
+            self._recent_cards[note_id] = dict(card)
+            self._recent_batches[note_id] = batch_ids
+        return [dict(card) for card in ranked]
 
     async def check_login(self) -> dict[str, Any]:
         try:
@@ -241,11 +250,13 @@ class MCPContentSource:
         detail_tool = self._find_tool(tools, ["get_feed_detail", "feed_detail", "detail"])
         samples = []
         for card in cards[:8]:
-            hydrated = await self._hydrate_card(card, [niche], detail_tool)
+            hydrated = await self._hydrate_card(dict(card), [niche], detail_tool)
+            self._recent_cards[hydrated["note_id"]] = dict(hydrated)
             if hydrated["title"]:
-                hydrated.pop("_xsec_token", None)
-                hydrated.pop("_raw_engagement", None)
-                samples.append(hydrated)
+                sample = dict(hydrated)
+                sample.pop("_xsec_token", None)
+                sample.pop("_raw_engagement", None)
+                samples.append(sample)
             if len(samples) >= 6:
                 break
         if len(samples) < 3:
@@ -317,30 +328,61 @@ class MCPContentSource:
         type_name: str,
         keywords: list[str],
         window_days: int,
+        sample_note_ids: list[str] | None = None,
     ) -> list[Note]:
-        queries = [type_name, *[f"{type_name} {keyword}" for keyword in keywords[:2]]]
         candidates: dict[str, dict[str, Any]] = {}
-        for query in queries:
+        sample_note_ids = list(dict.fromkeys(sample_note_ids or []))
+        if sample_note_ids:
+            batch_ids: list[str] = []
+            for note_id in sample_note_ids:
+                batch_ids.extend(self._recent_batches.get(note_id, []))
+            candidate_ids = list(dict.fromkeys([*sample_note_ids, *batch_ids]))
+            for note_id in candidate_ids:
+                card = self._recent_cards.get(note_id)
+                if card:
+                    candidates[note_id] = dict(card)
+
+        if not candidates:
+            query_parts = [type_name, *keywords[:2]]
+            query = " ".join(dict.fromkeys(part.strip() for part in query_parts if part.strip()))
             for card in await self._search_cards(query, window_days):
-                candidates.setdefault(card["note_id"], card)
-            if len(candidates) >= 12:
-                break
+                candidates[card["note_id"]] = card
         if not candidates:
             raise RuntimeError("xiaohongshu-mcp 未返回匹配的真实笔记")
 
         tools = await self._tools()
         detail_tool = self._find_tool(tools, ["get_feed_detail", "feed_detail", "detail"])
-        ranked = self._score_cards(list(candidates.values()))[:12]
+        sample_order = {note_id: index for index, note_id in enumerate(sample_note_ids)}
+        ranked = self._score_cards(list(candidates.values()))
+        ranked.sort(
+            key=lambda card: (
+                card["note_id"] in sample_order,
+                -sample_order.get(card["note_id"], len(sample_order)),
+                card["viral_score"],
+            ),
+            reverse=True,
+        )
+        ranked = ranked[:12]
         hydrated = []
         for card in ranked:
-            hydrated_card = await self._hydrate_card(card, keywords, detail_tool)
+            hydrated_card = await self._hydrate_card(dict(card), keywords, detail_tool)
+            self._recent_cards[hydrated_card["note_id"]] = dict(hydrated_card)
             if hydrated_card["title"]:
                 hydrated.append(hydrated_card)
             if len(hydrated) >= 8:
                 break
         if not hydrated:
             raise RuntimeError("真实搜索结果存在，但笔记详情暂时无法读取")
-        ranked = self._score_cards(hydrated)[:8]
+        ranked = self._score_cards(hydrated)
+        ranked.sort(
+            key=lambda card: (
+                card["note_id"] in sample_order,
+                -sample_order.get(card["note_id"], len(sample_order)),
+                card["viral_score"],
+            ),
+            reverse=True,
+        )
+        ranked = ranked[:8]
         for card in ranked:
             card["match_reason"] = (
                 f"真实搜索结果：收藏 {card['collects']}、点赞 {card['likes']}、评论 {card['comments']}"

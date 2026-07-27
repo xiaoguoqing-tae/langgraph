@@ -40,3 +40,4 @@ def test_trend_types_use_only_real_sample_metrics() -> None:
     assert trend_types[0]["trend_score"] == 90
     assert trend_types[0]["sample_count"] == 2
     assert trend_types[0]["source"] == "xiaohongshu-mcp+llm"
+    assert trend_types[0]["sample_note_ids"] == ["note-1", "note-2"]

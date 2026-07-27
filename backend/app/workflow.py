@@ -47,6 +47,7 @@ def select_type(state: WorkflowState) -> dict:
             "trend_score": 0,
             "growth": 0,
             "sample_count": 0,
+            "sample_note_ids": [],
         }
         return {"selected_type": selected}
 
@@ -62,6 +63,7 @@ async def search_type_notes(state: WorkflowState) -> dict:
         selected_type["name"],
         selected_type["keywords"],
         state["profile"]["trend_window_days"],
+        selected_type["sample_note_ids"],
     )
     if selected_type["source"] == "custom":
         selected_type = {

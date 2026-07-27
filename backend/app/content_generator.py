@@ -137,6 +137,7 @@ class ContentGenerator:
                     "trend_score": score,
                     "growth": None,
                     "sample_count": len(matched_samples),
+                    "sample_note_ids": list(dict.fromkeys(sample_ids)),
                 }
             )
         if len(trend_types) < 2:

@@ -34,6 +34,7 @@ class TestContentSource:
         type_name: str,
         keywords: list[str],
         window_days: int,
+        sample_note_ids: list[str] | None = None,
     ) -> list[dict]:
         return [
             {
@@ -70,6 +71,7 @@ class TestContentGenerator:
                 "trend_score": 90 - index,
                 "growth": None,
                 "sample_count": 2,
+                "sample_note_ids": [f"trend-note-{index}", f"trend-note-{index + 1}"],
             }
             for index in range(4)
         ]

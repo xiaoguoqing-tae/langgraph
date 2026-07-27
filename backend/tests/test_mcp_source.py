@@ -90,3 +90,94 @@ def test_search_avoids_brittle_filter_panel() -> None:
 
     assert tool.payload == {"keyword": "男生穿搭 避坑"}
     assert cards[0]["note_id"] == "note-1"
+
+
+def test_recommended_type_reuses_discovery_search_batch() -> None:
+    class SearchTool:
+        def __init__(self) -> None:
+            self.calls = 0
+
+        async def ainvoke(self, payload: dict) -> dict:
+            self.calls += 1
+            return {
+                "feeds": [
+                    {
+                        "id": f"note-{index}",
+                        "xsecToken": f"token-{index}",
+                        "noteCard": {
+                            "displayTitle": f"真实笔记 {index}",
+                            "interactInfo": {"likedCount": str(1000 - index)},
+                        },
+                    }
+                    for index in range(12)
+                ]
+            }
+
+    class DetailTool:
+        async def ainvoke(self, payload: dict) -> dict:
+            index = payload["feed_id"].removeprefix("note-")
+            return {
+                "data": {
+                    "note": {
+                        "title": f"真实笔记 {index}",
+                        "desc": f"真实正文 {index}",
+                        "interactInfo": {"likedCount": str(1000 - int(index))},
+                    }
+                }
+            }
+
+    search_tool = SearchTool()
+    source = MCPContentSource("http://127.0.0.1:18060/mcp")
+    source._tool_cache = {
+        "search_feeds": search_tool,
+        "get_feed_detail": DetailTool(),
+    }
+
+    samples = asyncio.run(source.discover_samples("职场穿搭", 7))
+    notes = asyncio.run(
+        source.search_notes("通勤公式", ["通勤", "公式"], 7, ["note-11"])
+    )
+
+    assert samples
+    assert search_tool.calls == 1
+    assert len(notes) == 8
+    assert notes[0]["note_id"] == "note-11"
+
+
+def test_custom_type_runs_one_new_search() -> None:
+    class SearchTool:
+        def __init__(self) -> None:
+            self.calls = 0
+            self.payload = None
+
+        async def ainvoke(self, payload: dict) -> dict:
+            self.calls += 1
+            self.payload = payload
+            return {
+                "feeds": [
+                    {
+                        "id": "custom-note",
+                        "noteCard": {
+                            "displayTitle": "自定义类型真实结果",
+                            "interactInfo": {"likedCount": "100"},
+                        },
+                    }
+                ]
+            }
+
+    class DetailTool:
+        async def ainvoke(self, payload: dict) -> dict:
+            return {}
+
+    search_tool = SearchTool()
+    source = MCPContentSource("http://127.0.0.1:18060/mcp")
+    source._tool_cache = {
+        "search_feeds": search_tool,
+        "get_feed_detail": DetailTool(),
+    }
+
+    notes = asyncio.run(source.search_notes("租房改造", ["小户型", "收纳"], 7, []))
+
+    assert search_tool.calls == 1
+    assert search_tool.payload == {"keyword": "租房改造 小户型 收纳"}
+    assert notes[0]["note_id"] == "custom-note"
