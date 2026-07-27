@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import hashlib
 import json
 from typing import Any
 
@@ -54,6 +55,98 @@ class ContentGenerator:
         draft = await self._generate_with_api(profile, selected_type, notes)
         return self._finalize_draft(draft)
 
+    async def discover_types(
+        self,
+        profile: dict[str, Any],
+        samples: list[dict[str, Any]],
+    ) -> list[TrendType]:
+        sample_payload = [
+            {
+                "note_id": sample["note_id"],
+                "title": sample["title"],
+                "likes": sample["likes"],
+                "collects": sample["collects"],
+                "comments": sample["comments"],
+                "viral_score": sample["viral_score"],
+            }
+            for sample in samples
+        ]
+        result = await self._chat_json(
+            "你是小红书内容趋势分析师，只能依据给定的真实搜索样本归纳，不得虚构数据。",
+            {
+                "account": profile,
+                "samples": sample_payload,
+                "instruction": (
+                    "Cluster the samples into 3-6 distinct content types. Return JSON with a types array. "
+                    "Each type must contain name, description, audience_need, keywords, hook_patterns, "
+                    "structure_patterns, and sample_note_ids. Every sample_note_id must come from samples. "
+                    "Do not output scores, growth, or fabricated metrics."
+                ),
+            },
+        )
+        return self._finalize_trend_types(profile, samples, result)
+
+    @staticmethod
+    def _finalize_trend_types(
+        profile: dict[str, Any],
+        samples: list[dict[str, Any]],
+        result: dict[str, Any],
+    ) -> list[TrendType]:
+        sample_lookup = {str(sample["note_id"]): sample for sample in samples}
+        trend_types: list[TrendType] = []
+        for item in (result.get("types") or [])[:6]:
+            if not isinstance(item, dict):
+                continue
+            name = str(item.get("name", "")).strip()
+            sample_ids = [
+                str(note_id)
+                for note_id in item.get("sample_note_ids") or []
+                if str(note_id) in sample_lookup
+            ]
+            matched_samples = [sample_lookup[note_id] for note_id in dict.fromkeys(sample_ids)]
+            if not name or not matched_samples:
+                continue
+            score = round(
+                sum(int(sample["viral_score"]) for sample in matched_samples) / len(matched_samples)
+            )
+            keywords = [
+                str(keyword).strip()
+                for keyword in item.get("keywords") or []
+                if str(keyword).strip()
+            ][:5]
+            trend_types.append(
+                {
+                    "type_id": hashlib.sha1(
+                        f"{profile['niche']}:{name}".encode()
+                    ).hexdigest()[:12],
+                    "source": "xiaohongshu-mcp+llm",
+                    "name": name[:40],
+                    "description": str(item.get("description", "")).strip(),
+                    "audience_need": str(item.get("audience_need", "")).strip(),
+                    "keywords": keywords or [profile["niche"], name],
+                    "hook_patterns": [
+                        str(value).strip()
+                        for value in item.get("hook_patterns") or []
+                        if str(value).strip()
+                    ][:4],
+                    "structure_patterns": [
+                        str(value).strip()
+                        for value in item.get("structure_patterns") or []
+                        if str(value).strip()
+                    ][:4],
+                    "trend_score": score,
+                    "growth": None,
+                    "sample_count": len(matched_samples),
+                }
+            )
+        if len(trend_types) < 2:
+            raise RuntimeError("大模型未能从真实样本中归纳出多个可靠类型")
+        return sorted(
+            trend_types,
+            key=lambda item: (item["trend_score"], item["sample_count"]),
+            reverse=True,
+        )
+
     async def _generate_with_api(
         self,
         profile: dict[str, Any],
@@ -81,8 +174,8 @@ class ContentGenerator:
 
     @staticmethod
     def _finalize_draft(draft: dict[str, Any]) -> dict[str, Any]:
-        title_options = [str(item).strip() for item in draft.get("title_options", []) if str(item).strip()]
-        cover_options = [str(item).strip() for item in draft.get("cover_options", []) if str(item).strip()]
+        title_options = [str(item).strip() for item in draft.get("title_options") or [] if str(item).strip()]
+        cover_options = [str(item).strip() for item in draft.get("cover_options") or [] if str(item).strip()]
         if not title_options:
             raise ValueError("Generated draft is missing title_options")
         if not cover_options:
@@ -90,8 +183,8 @@ class ContentGenerator:
 
         body = str(draft.get("body", "")).strip()
         cta = str(draft.get("cta", "")).strip()
-        tags = [str(item).lstrip("#").strip() for item in draft.get("tags", []) if str(item).strip()]
-        storyboard = [str(item).strip() for item in draft.get("storyboard", []) if str(item).strip()]
+        tags = [str(item).lstrip("#").strip() for item in draft.get("tags") or [] if str(item).strip()]
+        storyboard = [str(item).strip() for item in draft.get("storyboard") or [] if str(item).strip()]
         selected_title = str(draft.get("selected_title") or title_options[0]).strip()
         selected_cover = str(draft.get("selected_cover") or cover_options[0]).strip()
         publish_content = "\n\n".join(part for part in [body, cta] if part)
@@ -155,7 +248,7 @@ class ContentGenerator:
                 "title": str(item.get("title", "需要人工确认")),
                 "detail": str(item.get("detail", "")),
             }
-            for item in result.get("issues", [])
+            for item in result.get("issues") or []
             if isinstance(item, dict)
         ]
         return {

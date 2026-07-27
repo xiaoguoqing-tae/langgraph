@@ -1,3 +1,5 @@
+import asyncio
+
 from app.mcp_source import MCPContentSource
 
 
@@ -31,6 +33,25 @@ def test_normalize_official_search_feed_shape() -> None:
     assert "xsec_token=token-123" in note["url"]
 
 
+def test_normalize_keeps_real_feed_when_search_title_is_empty() -> None:
+    note = MCPContentSource._normalize_search_item(
+        {
+            "id": "note-with-empty-title",
+            "xsecToken": "token-123",
+            "noteCard": {
+                "displayTitle": "",
+                "user": {"nickname": "真实作者"},
+                "interactInfo": {"likedCount": "88"},
+                "cover": {"infoList": None},
+            },
+        }
+    )
+
+    assert note is not None
+    assert note["note_id"] == "note-with-empty-title"
+    assert note["title"] == ""
+
+
 def test_score_uses_real_interaction_values() -> None:
     cards = [
         {"viral_score": 0, "likes": 10, "collects": 5, "_raw_engagement": 20},
@@ -39,3 +60,33 @@ def test_score_uses_real_interaction_values() -> None:
     ranked = MCPContentSource._score_cards(cards)
     assert ranked[0]["likes"] == 1000
     assert ranked[0]["viral_score"] > ranked[1]["viral_score"]
+
+
+def test_search_avoids_brittle_filter_panel() -> None:
+    class SearchTool:
+        def __init__(self) -> None:
+            self.payload = None
+
+        async def ainvoke(self, payload: dict) -> dict:
+            self.payload = payload
+            return {
+                "feeds": [
+                    {
+                        "id": "note-1",
+                        "xsecToken": "token-1",
+                        "noteCard": {
+                            "displayTitle": "真实笔记",
+                            "interactInfo": {"likedCount": "100"},
+                        },
+                    }
+                ]
+            }
+
+    tool = SearchTool()
+    source = MCPContentSource("http://127.0.0.1:18060/mcp")
+    source._tool_cache = {"search_feeds": tool}
+
+    cards = asyncio.run(source._search_cards("男生穿搭 避坑", 7))
+
+    assert tool.payload == {"keyword": "男生穿搭 避坑"}
+    assert cards[0]["note_id"] == "note-1"

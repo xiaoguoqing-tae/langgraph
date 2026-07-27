@@ -16,22 +16,17 @@ class TestContentSource:
     async def get_login_qrcode(self) -> dict:
         return {"is_logged_in": True}
 
-    async def discover_types(self, niche: str, window_days: int) -> list[dict]:
+    async def discover_samples(self, niche: str, window_days: int) -> list[dict]:
         return [
             {
-                "type_id": f"type-{index}",
-                "source": self.name,
-                "name": f"{niche}类型{index}",
-                "description": "由测试替身提供的真实接口结构",
-                "audience_need": "测试用户",
-                "keywords": [niche, f"关键词{index}"],
-                "hook_patterns": ["测试标题"],
-                "structure_patterns": ["测试结构"],
-                "trend_score": 90 - index,
-                "growth": None,
-                "sample_count": 8,
+                "note_id": f"trend-note-{index}",
+                "title": f"{niche}趋势样本 {index}",
+                "likes": 1000 - index,
+                "collects": 500 - index,
+                "comments": 100 - index,
+                "viral_score": 95 - index,
             }
-            for index in range(4)
+            for index in range(8)
         ]
 
     async def search_notes(
@@ -61,6 +56,24 @@ class TestContentSource:
 
 
 class TestContentGenerator:
+    async def discover_types(self, profile: dict, samples: list[dict]) -> list[dict]:
+        return [
+            {
+                "type_id": f"type-{index}",
+                "source": "test-mcp+llm",
+                "name": f"{profile['niche']}类型{index}",
+                "description": "由测试模型归纳真实接口样本",
+                "audience_need": "测试用户",
+                "keywords": [profile["niche"], f"关键词{index}"],
+                "hook_patterns": ["测试标题"],
+                "structure_patterns": ["测试结构"],
+                "trend_score": 90 - index,
+                "growth": None,
+                "sample_count": 2,
+            }
+            for index in range(4)
+        ]
+
     async def generate(self, profile: dict, selected_type: dict, notes: list[dict]) -> dict:
         return ContentGenerator._finalize_draft(
             {
@@ -126,7 +139,7 @@ def test_complete_workflow_with_real_service_contracts() -> None:
     run = created.json()
     assert run["stage"] == "select_type"
     assert len(run["trend_types"]) == 4
-    assert all(item["source"] == "test-mcp" for item in run["trend_types"])
+    assert all(item["source"] == "test-mcp+llm" for item in run["trend_types"])
 
     typed = client.post(
         f"/api/runs/{run['run_id']}/type",

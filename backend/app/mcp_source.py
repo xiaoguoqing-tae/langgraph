@@ -21,7 +21,7 @@ class ContentSource(Protocol):
 
     async def get_login_qrcode(self) -> dict[str, Any]: ...
 
-    async def discover_types(self, niche: str, window_days: int) -> list[TrendType]: ...
+    async def discover_samples(self, niche: str, window_days: int) -> list[dict[str, Any]]: ...
 
     async def search_notes(
         self,
@@ -140,7 +140,7 @@ class MCPContentSource:
         for key in ("urlDefault", "url", "urlPre"):
             if value.get(key):
                 return str(value[key])
-        for item in value.get("infoList", []):
+        for item in value.get("infoList") or []:
             if isinstance(item, dict) and item.get("url"):
                 return str(item["url"])
         return ""
@@ -152,7 +152,7 @@ class MCPContentSource:
             return None
         note_id = str(item.get("id") or item.get("note_id") or card.get("noteId") or "").strip()
         title = str(card.get("displayTitle") or card.get("title") or item.get("title") or "").strip()
-        if not note_id or not title:
+        if not note_id:
             return None
         user = card.get("user") if isinstance(card.get("user"), dict) else {}
         interact = card.get("interactInfo") if isinstance(card.get("interactInfo"), dict) else {}
@@ -190,24 +190,14 @@ class MCPContentSource:
             card["viral_score"] = round(60 + ratio * 39)
         return sorted(cards, key=lambda item: (item["viral_score"], item["collects"], item["likes"]), reverse=True)
 
-    @staticmethod
-    def _publish_filter(window_days: int) -> str:
-        return "一周内" if window_days <= 7 else "半年内"
-
     async def _search_cards(self, query: str, window_days: int) -> list[dict[str, Any]]:
         tools = await self._tools()
         search_tool = self._find_tool(tools, ["search_feeds", "search_notes", "search"])
+        # Xiaohongshu A/B tests the filter panel labels. Passing filters makes the
+        # MCP browser automation fail when a group such as "笔记类型" is absent.
+        # Keep retrieval real and stable by using the tool's keyword-only path.
         raw = self._as_data(
-            await search_tool.ainvoke(
-                {
-                    "keyword": query,
-                    "filters": {
-                        "sort_by": "综合",
-                        "note_type": "图文",
-                        "publish_time": self._publish_filter(window_days),
-                    },
-                }
-            )
+            await search_tool.ainvoke({"keyword": query})
         )
         items = self._extract_items(raw)
         cards = []
@@ -245,37 +235,24 @@ class MCPContentSource:
             raise RuntimeError(str(payload["error"]))
         return payload.get("data", payload)
 
-    async def discover_types(self, niche: str, window_days: int) -> list[TrendType]:
-        discovered: list[TrendType] = []
-        for label, term, description in self.TYPE_QUERIES:
-            cards = await self._search_cards(f"{niche} {term}", window_days)
-            if not cards:
-                continue
-            top_cards = cards[:5]
-            score = round(sum(card["viral_score"] for card in top_cards) / len(top_cards))
-            type_id = hashlib.sha1(f"{niche}:{term}".encode()).hexdigest()[:12]
-            discovered.append(
-                {
-                    "type_id": type_id,
-                    "source": "xiaohongshu-mcp",
-                    "name": f"{niche}{label}",
-                    "description": description,
-                    "audience_need": f"希望快速获得{niche}可执行建议的用户",
-                    "keywords": [niche, term],
-                    "hook_patterns": [card["title"] for card in top_cards[:3]],
-                    "structure_patterns": ["创作时由模型从真实样本正文中提取"],
-                    "trend_score": score,
-                    "growth": None,
-                    "sample_count": len(cards),
-                }
+    async def discover_samples(self, niche: str, window_days: int) -> list[dict[str, Any]]:
+        cards = await self._search_cards(niche, window_days)
+        tools = await self._tools()
+        detail_tool = self._find_tool(tools, ["get_feed_detail", "feed_detail", "detail"])
+        samples = []
+        for card in cards[:8]:
+            hydrated = await self._hydrate_card(card, [niche], detail_tool)
+            if hydrated["title"]:
+                hydrated.pop("_xsec_token", None)
+                hydrated.pop("_raw_engagement", None)
+                samples.append(hydrated)
+            if len(samples) >= 6:
+                break
+        if len(samples) < 3:
+            raise RuntimeError(
+                f"真实搜索返回 {len(cards)} 条记录，但仅 {len(samples)} 条详情可用，暂时无法分析爆款类型"
             )
-        if len(discovered) < 2:
-            raise RuntimeError("真实搜索样本不足，无法形成多个可靠爆款类型")
-        return sorted(
-            discovered,
-            key=lambda item: (item["trend_score"], item["sample_count"]),
-            reverse=True,
-        )[:6]
+        return samples
 
     @classmethod
     def _published_at(cls, value: Any) -> str:
@@ -356,9 +333,13 @@ class MCPContentSource:
         ranked = self._score_cards(list(candidates.values()))[:12]
         hydrated = []
         for card in ranked:
-            hydrated.append(await self._hydrate_card(card, keywords, detail_tool))
+            hydrated_card = await self._hydrate_card(card, keywords, detail_tool)
+            if hydrated_card["title"]:
+                hydrated.append(hydrated_card)
             if len(hydrated) >= 8:
                 break
+        if not hydrated:
+            raise RuntimeError("真实搜索结果存在，但笔记详情暂时无法读取")
         ranked = self._score_cards(hydrated)[:8]
         for card in ranked:
             card["match_reason"] = (

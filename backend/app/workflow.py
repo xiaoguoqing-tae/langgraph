@@ -19,7 +19,8 @@ generator = ContentGenerator(settings)
 async def discover_types(state: WorkflowState) -> dict:
     profile = state["profile"]
     await source.check_login()
-    types = await source.discover_types(profile["niche"], profile["trend_window_days"])
+    samples = await source.discover_samples(profile["niche"], profile["trend_window_days"])
+    types = await generator.discover_types(profile, samples)
     return {"trend_types": types, "data_source": source.name}
 
 
