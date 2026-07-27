@@ -1,0 +1,181 @@
+from __future__ import annotations
+
+from uuid import uuid4
+
+from langgraph.checkpoint.memory import InMemorySaver
+from langgraph.graph import END, START, StateGraph
+from langgraph.types import Command, interrupt
+
+from .config import settings
+from .content_generator import ContentGenerator
+from .mcp_source import create_source
+from .models import TrendType, WorkflowState
+
+
+source = create_source(settings)
+generator = ContentGenerator(settings)
+
+
+async def discover_types(state: WorkflowState) -> dict:
+    profile = state["profile"]
+    await source.check_login()
+    types = await source.discover_types(profile["niche"], profile["trend_window_days"])
+    return {"trend_types": types, "data_source": source.name}
+
+
+def select_type(state: WorkflowState) -> dict:
+    selection = interrupt(
+        {
+            "kind": "select_type",
+            "trend_types": state["trend_types"],
+            "data_source": state["data_source"],
+        }
+    )
+    if selection["mode"] == "custom":
+        custom_text = selection["custom_text"].strip()
+        selected: TrendType = {
+            "type_id": f"custom-{uuid4().hex[:8]}",
+            "source": "custom",
+            "name": custom_text[:28],
+            "description": "用户自定义搜索意图，将通过真实搜索结果验证。",
+            "audience_need": state["profile"]["target_audience"],
+            "keywords": [part for part in custom_text.replace("，", " ").split() if part][:5]
+            or [custom_text],
+            "hook_patterns": ["根据搜索结果提取"],
+            "structure_patterns": ["根据搜索结果提取"],
+            "trend_score": 0,
+            "growth": 0,
+            "sample_count": 0,
+        }
+        return {"selected_type": selected}
+
+    selected = next(
+        item for item in state["trend_types"] if item["type_id"] == selection["type_id"]
+    )
+    return {"selected_type": selected}
+
+
+async def search_type_notes(state: WorkflowState) -> dict:
+    selected_type = state["selected_type"]
+    notes = await source.search_notes(selected_type["name"], selected_type["keywords"])
+    if selected_type["source"] == "custom":
+        selected_type = {
+            **selected_type,
+            "sample_count": len(notes),
+            "trend_score": round(sum(note["viral_score"] for note in notes) / len(notes)),
+        }
+    return {"candidate_notes": notes[:8], "selected_type": selected_type}
+
+
+def select_notes(state: WorkflowState) -> dict:
+    selection = interrupt(
+        {
+            "kind": "select_notes",
+            "notes": state["candidate_notes"],
+            "selected_type": state["selected_type"],
+        }
+    )
+    valid_ids = {note["note_id"] for note in state["candidate_notes"]}
+    selected_ids = [note_id for note_id in selection["note_ids"] if note_id in valid_ids]
+    if not 1 <= len(selected_ids) <= 4:
+        raise ValueError("Select between 1 and 4 valid notes")
+    return {"selected_note_ids": selected_ids}
+
+
+async def generate_content(state: WorkflowState) -> dict:
+    notes = [
+        note for note in state["candidate_notes"] if note["note_id"] in state["selected_note_ids"]
+    ]
+    draft = await generator.generate(state["profile"], state["selected_type"], notes)
+    if isinstance(draft, str):
+        import json
+
+        draft = json.loads(draft)
+    return {"draft": draft}
+
+
+def review_content(state: WorkflowState) -> dict:
+    return {"review": generator.review(state["draft"])}
+
+
+builder = StateGraph(WorkflowState)
+builder.add_node("discover_types", discover_types)
+builder.add_node("select_type", select_type)
+builder.add_node("search_type_notes", search_type_notes)
+builder.add_node("select_notes", select_notes)
+builder.add_node("generate_content", generate_content)
+builder.add_node("review_content", review_content)
+builder.add_edge(START, "discover_types")
+builder.add_edge("discover_types", "select_type")
+builder.add_edge("select_type", "search_type_notes")
+builder.add_edge("search_type_notes", "select_notes")
+builder.add_edge("select_notes", "generate_content")
+builder.add_edge("generate_content", "review_content")
+builder.add_edge("review_content", END)
+graph = builder.compile(checkpointer=InMemorySaver())
+
+
+def graph_config(run_id: str) -> dict:
+    return {"configurable": {"thread_id": run_id}}
+
+
+def snapshot_payload(snapshot) -> dict:
+    values = snapshot.values or {}
+    interrupts = []
+    for task in snapshot.tasks:
+        interrupts.extend(item.value for item in task.interrupts)
+
+    if interrupts:
+        stage = interrupts[0].get("kind", "running")
+    elif values.get("review"):
+        stage = "completed"
+    elif snapshot.next:
+        stage = snapshot.next[0]
+    else:
+        stage = "completed"
+
+    return {
+        "run_id": values.get("run_id"),
+        "stage": stage,
+        "pending": list(snapshot.next),
+        "interrupts": interrupts,
+        "data_source": values.get("data_source", source.name),
+        "profile": values.get("profile"),
+        "trend_types": values.get("trend_types", []),
+        "selected_type": values.get("selected_type"),
+        "candidate_notes": values.get("candidate_notes", []),
+        "selected_note_ids": values.get("selected_note_ids", []),
+        "draft": values.get("draft"),
+        "review": values.get("review"),
+    }
+
+
+async def start_run(profile: dict) -> dict:
+    run_id = uuid4().hex
+    config = graph_config(run_id)
+    await graph.ainvoke(
+        {
+            "run_id": run_id,
+            "profile": profile,
+            "retry_count": 0,
+            "errors": [],
+        },
+        config,
+    )
+    return snapshot_payload(await graph.aget_state(config))
+
+
+async def resume_run(run_id: str, payload: dict) -> dict:
+    config = graph_config(run_id)
+    snapshot = await graph.aget_state(config)
+    if not snapshot.values:
+        raise KeyError(run_id)
+    await graph.ainvoke(Command(resume=payload), config)
+    return snapshot_payload(await graph.aget_state(config))
+
+
+async def get_run(run_id: str) -> dict:
+    snapshot = await graph.aget_state(graph_config(run_id))
+    if not snapshot.values:
+        raise KeyError(run_id)
+    return snapshot_payload(snapshot)
