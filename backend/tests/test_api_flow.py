@@ -44,6 +44,10 @@ class TestContentSource:
                 "url": f"https://www.xiaohongshu.com/explore/note-{index}",
                 "title": f"测试参考笔记 {index}",
                 "cover_url": f"https://example.com/cover-{index}.jpg",
+                "image_urls": [
+                    f"https://example.com/note-{index}-image-0.jpg",
+                    f"https://example.com/note-{index}-image-1.jpg",
+                ],
                 "author_name": f"作者 {index}",
                 "published_at": "2026-07-27",
                 "likes": 1000 - index,
@@ -82,7 +86,7 @@ class TestContentGenerator:
         ]
 
     async def generate(self, profile: dict, selected_type: dict, notes: list[dict]) -> dict:
-        return ContentGenerator._finalize_draft(
+        draft = ContentGenerator._attach_source_images(
             {
                 "title_options": [f"原创标题 {index}" for index in range(5)],
                 "cover_options": ["封面一", "封面二", "封面三"],
@@ -91,8 +95,17 @@ class TestContentGenerator:
                 "tags": ["测试话题", "原创内容"],
                 "cta": "欢迎分享你的看法。",
                 "strategies": ["仅用于测试模型输出协议"],
-            }
+                "visual_pages": [
+                    {
+                        "image_key": f"{notes[0]['note_id']}:0",
+                        "role": "封面",
+                        "overlay_text": "封面叠字",
+                    }
+                ],
+            },
+            notes,
         )
+        return ContentGenerator._finalize_draft(draft)
 
     async def optimize(
         self,
@@ -191,6 +204,15 @@ def test_complete_workflow_with_real_service_contracts() -> None:
     assert run["draft"]["publish_payload"]["platform"] == "xiaohongshu"
     assert run["draft"]["publish_payload"]["content_type"] == "image_text"
     assert run["draft"]["cta"] in run["draft"]["publish_payload"]["content"]
+    assert len(run["draft"]["visual_pages"]) == 4
+    assert run["draft"]["publish_payload"]["images"] == [
+        "https://example.com/note-0-image-0.jpg",
+        "https://example.com/note-1-image-0.jpg",
+        "https://example.com/note-0-image-1.jpg",
+        "https://example.com/note-1-image-1.jpg",
+    ]
+    assert run["draft"]["visual_pages"][0]["source_note_id"] == "note-0"
+    assert run["draft"]["visual_pages"][1]["source_note_id"] == "note-1"
     assert run["review"]["originality"] == 91
 
     optimized = client.post(

@@ -166,11 +166,13 @@ class MCPContentSource:
         comments = cls._parse_count(interact.get("commentCount") or item.get("comments"))
         token = str(item.get("xsecToken") or item.get("xsec_token") or "")
         query = urlencode({"xsec_token": token, "xsec_source": "pc_search"}) if token else ""
+        cover_url = cls._cover_url(card.get("cover") or item.get("cover"))
         return {
             "note_id": note_id,
             "url": f"https://www.xiaohongshu.com/explore/{note_id}" + (f"?{query}" if query else ""),
             "title": title,
-            "cover_url": cls._cover_url(card.get("cover") or item.get("cover")),
+            "cover_url": cover_url,
+            "image_urls": [cover_url] if cover_url else [],
             "author_name": str(user.get("nickname") or user.get("nickName") or item.get("nickname") or "小红书作者"),
             "published_at": "近期",
             "likes": likes,
@@ -330,13 +332,22 @@ class MCPContentSource:
             user = note.get("user") if isinstance(note.get("user"), dict) else {}
             images = note.get("imageList") if isinstance(note.get("imageList"), list) else []
             first_image = images[0] if images and isinstance(images[0], dict) else {}
+            image_urls = list(
+                dict.fromkeys(
+                    url
+                    for image in images
+                    if (url := self._cover_url(image))
+                )
+            )
+            cover_url = self._cover_url(first_image) or card["cover_url"]
             card.update(
                 {
                     "title": str(note.get("title") or card["title"]),
                     "text": str(note.get("desc") or ""),
                     "published_at": self._published_at(note.get("time")),
                     "author_name": str(user.get("nickname") or user.get("nickName") or card["author_name"]),
-                    "cover_url": self._cover_url(first_image) or card["cover_url"],
+                    "cover_url": cover_url,
+                    "image_urls": image_urls or ([cover_url] if cover_url else []),
                     "likes": self._parse_count(interact.get("likedCount") or card["likes"]),
                     "collects": self._parse_count(interact.get("collectedCount") or card["collects"]),
                     "comments": self._parse_count(interact.get("commentCount") or card["comments"]),

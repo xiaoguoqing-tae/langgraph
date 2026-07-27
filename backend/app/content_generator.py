@@ -67,6 +67,7 @@ class ContentGenerator:
         notes: list[Note],
     ) -> dict[str, Any]:
         draft = await self._generate_with_api(profile, selected_type, notes)
+        draft = self._attach_source_images(draft, notes)
         return self._finalize_draft(draft)
 
     async def optimize(
@@ -110,6 +111,7 @@ class ContentGenerator:
             merged.pop("selected_title", None)
         if "cover_options" in result and "selected_cover" not in result:
             merged.pop("selected_cover", None)
+        merged = self._attach_source_images(merged, notes)
         return self._finalize_draft(merged)
 
     async def discover_types(
@@ -237,28 +239,102 @@ class ContentGenerator:
         selected_type: TrendType,
         notes: list[Note],
     ) -> dict[str, Any]:
+        source_images = self._source_images(notes)
         references = [
-            {"title": note["title"], "summary": note["text"], "tags": note["tags"]}
+            {
+                "note_id": note["note_id"],
+                "title": note["title"],
+                "full_text": note["text"],
+                "tags": note["tags"],
+                "source_url": note["url"],
+                "image_urls": note.get("image_urls") or [note["cover_url"]],
+            }
             for note in notes
         ]
         prompt = {
             "account": profile,
             "selected_type": selected_type,
-            "reference_structures": references,
+            "selected_reference_notes": references,
+            "source_images_to_reuse": source_images,
             "instruction": (
-                "Write one complete, publication-ready Xiaohongshu image-text post in JSON. "
-                "Return title_options (5), cover_options (3), body, storyboard, tags, cta, "
-                "and strategies. Body must use short paragraphs, a strong opening hook, "
-                "scannable section labels, and natural Xiaohongshu rhythm. Do not include "
-                "the title, CTA, or hashtags inside body because they are assembled separately. "
-                "Every title, paragraph, example, tag, CTA, cover line, and storyboard item must match "
-                "account.niche, account.target_audience, account.persona, account.tone, account.knowledge, "
-                "and account.forbidden_claims. Use only abstract patterns from references; ignore unrelated "
-                "reference topics and never invent personal experience. Return arrays of plain strings for "
-                "title_options, cover_options, storyboard, tags, and strategies; return body and cta as strings."
+                "Write one complete, publication-ready Xiaohongshu image-text post in JSON. Treat the first "
+                "selected_reference_note as the primary imitation target, and closely adapt its title-hook "
+                "formula, opening style, paragraph rhythm, section order, emotional progression, CTA pattern, "
+                "and image-text pacing. Use the other selected notes to strengthen useful patterns. Do not merely "
+                "summarize abstract strategies. Create a new topic-specific article for the supplied account, "
+                "without copying sentences, unique anecdotes, data, or claims from the references. Return "
+                "title_options (5), cover_options (3), body, storyboard, tags, cta, strategies, and visual_pages. "
+                "visual_pages must contain one item for every source_images_to_reuse item and preserve its "
+                "image_key exactly; each item contains image_key, role, overlay_text, caption, and layout. The "
+                "actual source images will be reused directly, so write overlay text and captions that match the "
+                "new article and the page sequence. Body uses short paragraphs and must not repeat title, CTA, "
+                "or hashtags. Every generated text must match the account profile and forbidden claims."
             ),
         }
-        return await self._chat_json("你是坚持原创、事实准确的小红书内容编辑。", prompt)
+        return await self._chat_json(
+            "你是小红书爆款仿写编辑，忠实迁移勾选笔记的写作和图文编排方式，同时保证新文案原创。",
+            prompt,
+        )
+
+    @staticmethod
+    def _source_images(notes: list[Note], limit: int = 9) -> list[dict[str, Any]]:
+        image_lists = []
+        for note in notes:
+            urls = list(dict.fromkeys(note.get("image_urls") or [note.get("cover_url", "")]))
+            image_lists.append((note, [url for url in urls if url]))
+
+        selected = []
+        image_index = 0
+        while len(selected) < limit:
+            added = False
+            for note, urls in image_lists:
+                if image_index >= len(urls):
+                    continue
+                selected.append(
+                    {
+                        "image_key": f"{note['note_id']}:{image_index}",
+                        "image_url": urls[image_index],
+                        "source_note_id": note["note_id"],
+                        "source_note_title": note["title"],
+                        "source_url": note["url"],
+                        "source_image_index": image_index,
+                    }
+                )
+                added = True
+                if len(selected) >= limit:
+                    break
+            if not added:
+                break
+            image_index += 1
+        return selected
+
+    @classmethod
+    def _attach_source_images(
+        cls,
+        draft: dict[str, Any],
+        notes: list[Note],
+    ) -> dict[str, Any]:
+        source_images = cls._source_images(notes)
+        raw_pages = draft.get("visual_pages") if isinstance(draft.get("visual_pages"), list) else []
+        page_lookup = {
+            str(page.get("image_key")): page
+            for page in raw_pages
+            if isinstance(page, dict) and page.get("image_key")
+        }
+        visual_pages = []
+        for index, source_image in enumerate(source_images):
+            generated = page_lookup.get(source_image["image_key"], {})
+            visual_pages.append(
+                {
+                    **source_image,
+                    "role": cls._value_text(generated.get("role")) or ("封面" if index == 0 else "正文配图"),
+                    "overlay_text": cls._value_text(generated.get("overlay_text"))
+                    or (cls._value_text(draft.get("selected_cover")) if index == 0 else ""),
+                    "caption": cls._value_text(generated.get("caption")),
+                    "layout": cls._value_text(generated.get("layout")) or "保留原图比例",
+                }
+            )
+        return {**draft, "visual_pages": visual_pages}
 
     @classmethod
     def _value_text(cls, value: Any) -> str:
@@ -344,6 +420,22 @@ class ContentGenerator:
         )[:8]
         selected_title = cls._value_text(draft.get("selected_title")) or title_options[0]
         selected_cover = cls._value_text(draft.get("selected_cover")) or cover_options[0]
+        visual_pages = [
+            {
+                "image_key": cls._value_text(page.get("image_key")),
+                "image_url": cls._value_text(page.get("image_url")),
+                "source_note_id": cls._value_text(page.get("source_note_id")),
+                "source_note_title": cls._value_text(page.get("source_note_title")),
+                "source_url": cls._value_text(page.get("source_url")),
+                "source_image_index": int(page.get("source_image_index", 0)),
+                "role": cls._value_text(page.get("role")),
+                "overlay_text": cls._value_text(page.get("overlay_text")),
+                "caption": cls._value_text(page.get("caption")),
+                "layout": cls._value_text(page.get("layout")),
+            }
+            for page in draft.get("visual_pages") or []
+            if isinstance(page, dict) and cls._value_text(page.get("image_url"))
+        ][:9]
         publish_content = "\n\n".join(part for part in [body, cta] if part)
         topic_line = " ".join(f"#{tag}" for tag in tags)
         publish_text = "\n\n".join(part for part in [selected_title, publish_content, topic_line] if part)
@@ -359,6 +451,7 @@ class ContentGenerator:
             "tags": tags,
             "storyboard": storyboard,
             "strategies": strategies,
+            "visual_pages": visual_pages,
             "publish_text": publish_text,
             "publish_payload": {
                 "platform": "xiaohongshu",
@@ -368,6 +461,9 @@ class ContentGenerator:
                 "topics": tags,
                 "cover_text": selected_cover,
                 "image_plan": storyboard,
+                "images": [page["image_url"] for page in visual_pages],
+                "image_pages": visual_pages,
+                "image_source": "selected_reference_notes",
                 "status": "ready_for_review",
             },
         }
@@ -385,6 +481,15 @@ class ContentGenerator:
                 "body": draft.get("body"),
                 "cta": draft.get("cta"),
                 "tags": draft.get("tags", []),
+                "visual_pages": [
+                    {
+                        "source_note_title": page.get("source_note_title"),
+                        "source_url": page.get("source_url"),
+                        "source_image_index": page.get("source_image_index"),
+                        "overlay_text": page.get("overlay_text"),
+                    }
+                    for page in draft.get("visual_pages", [])
+                ],
             },
             "reference_notes": [
                 {"title": note["title"], "text": note["text"]}
@@ -395,7 +500,9 @@ class ContentGenerator:
                 "(0-100), fact_risk (low|medium|high), compliance_risk (low|medium|high), "
                 "and issues. Each issue must contain level (error|warning|suggestion), title, "
                 "and detail. Compare against the supplied references, flag unsupported personal "
-                "experience or claims, and do not assume facts that are not in the inputs."
+                "experience or claims, and do not assume facts that are not in the inputs. The images "
+                "are reused directly from selected reference notes; add a warning when image reuse rights "
+                "or attribution have not been confirmed."
             ),
         }
         result = await self._chat_json("你是严格的小红书原创与合规审核员。", payload)

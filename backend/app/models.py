@@ -73,6 +73,7 @@ class Note(TypedDict):
     url: str
     title: str
     cover_url: str
+    image_urls: list[str]
     author_name: str
     published_at: str
     likes: int

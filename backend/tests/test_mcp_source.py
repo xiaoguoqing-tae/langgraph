@@ -126,6 +126,10 @@ def test_recommended_type_reuses_discovery_search_batch() -> None:
                         "title": f"真实笔记 {index}",
                         "desc": f"真实正文 {index}",
                         "interactInfo": {"likedCount": str(1000 - int(index))},
+                        "imageList": [
+                            {"urlDefault": f"https://example.com/{index}-0.jpg"},
+                            {"infoList": [{"url": f"https://example.com/{index}-1.jpg"}]},
+                        ],
                     }
                 }
             }
@@ -153,6 +157,11 @@ def test_recommended_type_reuses_discovery_search_batch() -> None:
 
     assert detail_tool.calls == 1
     assert hydrated[0]["text"] == "真实正文 11"
+    assert hydrated[0]["image_urls"] == [
+        "https://example.com/11-0.jpg",
+        "https://example.com/11-1.jpg",
+    ]
+    assert hydrated[0]["cover_url"] == "https://example.com/11-0.jpg"
     assert hydrated[0]["match_reason"] == notes[0]["match_reason"]
 
 

@@ -173,3 +173,54 @@ def test_optimize_finalizes_structured_model_response() -> None:
     assert optimized["tags"] == ["职场穿搭"]
     assert optimized["body"] == "直接给结论\n\n保留有效信息"
     assert optimized["publish_payload"]["status"] == "ready_for_review"
+
+
+def test_source_images_are_reused_with_traceable_page_metadata() -> None:
+    notes = [
+        {
+            "note_id": "note-a",
+            "title": "参考笔记 A",
+            "url": "https://www.xiaohongshu.com/explore/note-a",
+            "cover_url": "https://example.com/a-0.jpg",
+            "image_urls": [
+                "https://example.com/a-0.jpg",
+                "https://example.com/a-1.jpg",
+            ],
+        },
+        {
+            "note_id": "note-b",
+            "title": "参考笔记 B",
+            "url": "https://www.xiaohongshu.com/explore/note-b",
+            "cover_url": "https://example.com/b-0.jpg",
+            "image_urls": ["https://example.com/b-0.jpg"],
+        },
+    ]
+    draft = ContentGenerator._attach_source_images(
+        {
+            "title_options": ["新标题"],
+            "cover_options": ["新封面"],
+            "body": "新正文",
+            "visual_pages": [
+                {
+                    "image_key": "note-a:0",
+                    "role": "封面",
+                    "overlay_text": "新封面叠字",
+                    "caption": "新文章配文",
+                    "layout": "文字置底",
+                    "image_url": "https://invalid.example.com/replaced.jpg",
+                }
+            ],
+        },
+        notes,
+    )
+    finalized = ContentGenerator._finalize_draft(draft)
+
+    assert finalized["publish_payload"]["images"] == [
+        "https://example.com/a-0.jpg",
+        "https://example.com/b-0.jpg",
+        "https://example.com/a-1.jpg",
+    ]
+    assert finalized["visual_pages"][0]["overlay_text"] == "新封面叠字"
+    assert finalized["visual_pages"][0]["image_url"] == "https://example.com/a-0.jpg"
+    assert finalized["visual_pages"][0]["source_image_index"] == 0
+    assert finalized["visual_pages"][2]["source_image_index"] == 1

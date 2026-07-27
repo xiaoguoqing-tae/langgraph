@@ -94,9 +94,8 @@ def select_notes(state: WorkflowState) -> dict:
 
 
 async def generate_content(state: WorkflowState) -> dict:
-    notes = [
-        note for note in state["candidate_notes"] if note["note_id"] in state["selected_note_ids"]
-    ]
+    note_lookup = {note["note_id"]: note for note in state["candidate_notes"]}
+    notes = [note_lookup[note_id] for note_id in state["selected_note_ids"]]
     notes = await source.hydrate_notes(notes, state["selected_type"]["keywords"])
     hydrated_lookup = {note["note_id"]: note for note in notes}
     candidate_notes = [
@@ -217,10 +216,13 @@ async def optimize_run(
     current_draft = ContentGenerator._finalize_draft(
         draft_override or values.get("draft") or {}
     )
+    note_lookup = {
+        note["note_id"]: note for note in values.get("candidate_notes", [])
+    }
     notes = [
-        note
-        for note in values.get("candidate_notes", [])
-        if note["note_id"] in values.get("selected_note_ids", [])
+        note_lookup[note_id]
+        for note_id in values.get("selected_note_ids", [])
+        if note_id in note_lookup
     ]
     optimized_draft = await generator.optimize(
         values["profile"],
