@@ -57,7 +57,11 @@ def select_type(state: WorkflowState) -> dict:
 
 async def search_type_notes(state: WorkflowState) -> dict:
     selected_type = state["selected_type"]
-    notes = await source.search_notes(selected_type["name"], selected_type["keywords"])
+    notes = await source.search_notes(
+        selected_type["name"],
+        selected_type["keywords"],
+        state["profile"]["trend_window_days"],
+    )
     if selected_type["source"] == "custom":
         selected_type = {
             **selected_type,
@@ -87,15 +91,15 @@ async def generate_content(state: WorkflowState) -> dict:
         note for note in state["candidate_notes"] if note["note_id"] in state["selected_note_ids"]
     ]
     draft = await generator.generate(state["profile"], state["selected_type"], notes)
-    if isinstance(draft, str):
-        import json
-
-        draft = json.loads(draft)
     return {"draft": draft}
 
 
-def review_content(state: WorkflowState) -> dict:
-    return {"review": generator.review(state["draft"])}
+async def review_content(state: WorkflowState) -> dict:
+    notes = [
+        note for note in state["candidate_notes"] if note["note_id"] in state["selected_note_ids"]
+    ]
+    review = await generator.review(state["profile"], state["draft"], notes)
+    return {"review": review}
 
 
 builder = StateGraph(WorkflowState)

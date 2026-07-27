@@ -1,12 +1,112 @@
+from types import SimpleNamespace
+
+import pytest
 from fastapi.testclient import TestClient
 
-from app.main import app
+from app import main, workflow
+from app.content_generator import ContentGenerator
 
 
-client = TestClient(app)
+class TestContentSource:
+    name = "test-mcp"
+
+    async def check_login(self) -> dict:
+        return {"connected": True, "account_name": "测试账号", "mode": self.name}
+
+    async def get_login_qrcode(self) -> dict:
+        return {"is_logged_in": True}
+
+    async def discover_types(self, niche: str, window_days: int) -> list[dict]:
+        return [
+            {
+                "type_id": f"type-{index}",
+                "source": self.name,
+                "name": f"{niche}类型{index}",
+                "description": "由测试替身提供的真实接口结构",
+                "audience_need": "测试用户",
+                "keywords": [niche, f"关键词{index}"],
+                "hook_patterns": ["测试标题"],
+                "structure_patterns": ["测试结构"],
+                "trend_score": 90 - index,
+                "growth": None,
+                "sample_count": 8,
+            }
+            for index in range(4)
+        ]
+
+    async def search_notes(
+        self,
+        type_name: str,
+        keywords: list[str],
+        window_days: int,
+    ) -> list[dict]:
+        return [
+            {
+                "note_id": f"note-{index}",
+                "url": f"https://www.xiaohongshu.com/explore/note-{index}",
+                "title": f"测试参考笔记 {index}",
+                "cover_url": f"https://example.com/cover-{index}.jpg",
+                "author_name": f"作者 {index}",
+                "published_at": "2026-07-27",
+                "likes": 1000 - index,
+                "collects": 500 - index,
+                "comments": 100 - index,
+                "viral_score": 95 - index,
+                "match_reason": "测试替身返回的真实接口结构",
+                "tags": keywords,
+                "text": f"参考正文 {index}",
+            }
+            for index in range(8)
+        ]
 
 
-def test_complete_demo_workflow() -> None:
+class TestContentGenerator:
+    async def generate(self, profile: dict, selected_type: dict, notes: list[dict]) -> dict:
+        return ContentGenerator._finalize_draft(
+            {
+                "title_options": [f"原创标题 {index}" for index in range(5)],
+                "cover_options": ["封面一", "封面二", "封面三"],
+                "body": "这是由测试模型替身返回的完整正文。",
+                "storyboard": ["封面", "正文图"],
+                "tags": ["测试话题", "原创内容"],
+                "cta": "欢迎分享你的看法。",
+                "strategies": ["仅用于测试模型输出协议"],
+            }
+        )
+
+    async def review(self, profile: dict, draft: dict, notes: list[dict]) -> dict:
+        return {
+            "originality": 91,
+            "account_match": 93,
+            "fact_risk": "low",
+            "compliance_risk": "low",
+            "word_count": len(draft["body"]),
+            "issues": [],
+        }
+
+
+@pytest.fixture(autouse=True)
+def real_service_test_doubles(monkeypatch: pytest.MonkeyPatch) -> None:
+    source = TestContentSource()
+    generator = TestContentGenerator()
+    fake_settings = SimpleNamespace(
+        configuration_issues=[],
+        llm_mode="api",
+        llm_model="test-model",
+        llm_base_url="https://example.com/v1",
+        llm_api_key="test-key",
+        mcp_url="http://127.0.0.1:18060/mcp",
+    )
+    monkeypatch.setattr(workflow, "source", source)
+    monkeypatch.setattr(workflow, "generator", generator)
+    monkeypatch.setattr(main, "source", source)
+    monkeypatch.setattr(main, "settings", fake_settings)
+
+
+client = TestClient(main.app)
+
+
+def test_complete_workflow_with_real_service_contracts() -> None:
     created = client.post(
         "/api/runs",
         json={
@@ -25,7 +125,8 @@ def test_complete_demo_workflow() -> None:
     assert created.status_code == 200
     run = created.json()
     assert run["stage"] == "select_type"
-    assert len(run["trend_types"]) >= 4
+    assert len(run["trend_types"]) == 4
+    assert all(item["source"] == "test-mcp" for item in run["trend_types"])
 
     typed = client.post(
         f"/api/runs/{run['run_id']}/type",
@@ -44,4 +145,7 @@ def test_complete_demo_workflow() -> None:
     run = generated.json()
     assert run["stage"] == "completed"
     assert len(run["draft"]["title_options"]) == 5
-    assert run["review"]["originality"] >= 80
+    assert run["draft"]["publish_payload"]["platform"] == "xiaohongshu"
+    assert run["draft"]["publish_payload"]["content_type"] == "image_text"
+    assert run["draft"]["cta"] in run["draft"]["publish_payload"]["content"]
+    assert run["review"]["originality"] == 91

@@ -6,13 +6,13 @@ from pydantic import BaseModel, Field, field_validator
 
 
 class AccountProfile(BaseModel):
-    account_name: str = Field(default="通勤灵感簿", min_length=2, max_length=40)
-    niche: str = Field(default="职场穿搭", min_length=2, max_length=40)
-    target_audience: str = Field(default="22-30 岁初入职场女性", max_length=120)
-    persona: str = Field(default="理性温柔的通勤搭配博主", max_length=120)
-    tone: str = Field(default="真诚、具体、有生活感", max_length=120)
-    knowledge: str = Field(default="基础款穿搭、通勤场景、低成本复用", max_length=1000)
-    forbidden_claims: str = Field(default="不编造亲测体验，不使用绝对化功效", max_length=500)
+    account_name: str = Field(min_length=2, max_length=40)
+    niche: str = Field(min_length=2, max_length=40)
+    target_audience: str = Field(default="", max_length=120)
+    persona: str = Field(default="", max_length=120)
+    tone: str = Field(default="", max_length=120)
+    knowledge: str = Field(default="", max_length=1000)
+    forbidden_claims: str = Field(default="", max_length=500)
     trend_window_days: Literal[7, 14, 30] = 7
 
 
@@ -58,7 +58,7 @@ class TrendType(TypedDict):
     hook_patterns: list[str]
     structure_patterns: list[str]
     trend_score: int
-    growth: int
+    growth: int | None
     sample_count: int
 
 

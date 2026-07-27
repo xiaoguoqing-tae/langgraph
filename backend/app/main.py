@@ -18,33 +18,63 @@ app.add_middleware(
 )
 
 
-@app.get("/api/health")
-async def health() -> dict:
-    return {"status": "ok", "source_mode": source.name, "llm_mode": settings.llm_mode}
-
-
-@app.get("/api/config/status")
-async def config_status() -> dict:
+async def runtime_status() -> dict:
+    issues = list(settings.configuration_issues)
     try:
         login = await source.check_login()
     except Exception as exc:
         login = {"connected": False, "mode": source.name, "detail": str(exc)}
+    if not login.get("connected"):
+        issues.append(str(login.get("detail") or "小红书 MCP 尚未登录"))
     return {
+        "ready": not issues,
+        "issues": issues,
         "source_mode": source.name,
         "mcp_url": settings.mcp_url,
         "login": login,
         "llm": {
             "mode": settings.llm_mode,
             "model": settings.llm_model,
-            "configured": settings.llm_mode == "demo" or bool(settings.llm_api_key),
+            "base_url": settings.llm_base_url,
+            "configured": bool(settings.llm_api_key) and settings.llm_mode == "api",
         },
     }
+
+
+@app.get("/api/health")
+async def health() -> dict:
+    issues = settings.configuration_issues
+    return {
+        "status": "ok" if not issues else "configuration_required",
+        "ready": not issues,
+        "source_mode": source.name,
+        "llm_mode": settings.llm_mode,
+        "issues": issues,
+    }
+
+
+@app.get("/api/config/status")
+async def config_status() -> dict:
+    return await runtime_status()
+
+
+@app.get("/api/config/login/qrcode")
+async def login_qrcode() -> dict:
+    try:
+        return await source.get_login_qrcode()
+    except Exception as exc:
+        raise HTTPException(status_code=503, detail=f"无法获取登录二维码: {exc}") from exc
 
 
 @app.post("/api/runs")
 async def create_run(request: CreateRunRequest) -> dict:
     try:
+        status = await runtime_status()
+        if not status["ready"]:
+            raise HTTPException(status_code=503, detail="；".join(status["issues"]))
         return await start_run(request.profile.model_dump())
+    except HTTPException:
+        raise
     except Exception as exc:
         raise HTTPException(status_code=502, detail=str(exc)) from exc
 

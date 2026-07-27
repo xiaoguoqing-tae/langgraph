@@ -9,3 +9,5 @@ frontend/.npm-cache/
 backend/.coverage
 screenshots/
 *.log
+integrations/xiaohongshu-mcp/data/
+integrations/xiaohongshu-mcp/images/

@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import json
 from typing import Any
 
 import httpx
@@ -12,15 +13,46 @@ class ContentGenerator:
     def __init__(self, settings: Settings) -> None:
         self.settings = settings
 
+    async def _chat_json(self, system_prompt: str, payload: dict[str, Any]) -> dict[str, Any]:
+        if self.settings.llm_mode != "api" or not self.settings.llm_api_key:
+            raise RuntimeError("大模型未配置：请设置 LLM_API_KEY 和 LLM_MODE=api")
+
+        headers = {"Authorization": f"Bearer {self.settings.llm_api_key}"}
+        request_payload = {
+            "model": self.settings.llm_model,
+            "response_format": {"type": "json_object"},
+            "messages": [
+                {"role": "system", "content": system_prompt},
+                {"role": "user", "content": json.dumps(payload, ensure_ascii=False)},
+            ],
+        }
+        async with httpx.AsyncClient(timeout=90) as client:
+            response = await client.post(
+                f"{self.settings.llm_base_url.rstrip('/')}/chat/completions",
+                headers=headers,
+                json=request_payload,
+            )
+            response.raise_for_status()
+
+        content = response.json()["choices"][0]["message"]["content"]
+        if isinstance(content, dict):
+            return content
+        cleaned = str(content).strip()
+        if cleaned.startswith("```"):
+            cleaned = cleaned.removeprefix("```json").removeprefix("```").removesuffix("```").strip()
+        try:
+            return json.loads(cleaned)
+        except json.JSONDecodeError as exc:
+            raise RuntimeError("大模型没有返回有效 JSON") from exc
+
     async def generate(
         self,
         profile: dict[str, Any],
         selected_type: TrendType,
         notes: list[Note],
     ) -> dict[str, Any]:
-        if self.settings.llm_mode == "api" and self.settings.llm_api_key:
-            return await self._generate_with_api(profile, selected_type, notes)
-        return self._demo_draft(profile, selected_type, notes)
+        draft = await self._generate_with_api(profile, selected_type, notes)
+        return self._finalize_draft(draft)
 
     async def _generate_with_api(
         self,
@@ -37,96 +69,100 @@ class ContentGenerator:
             "selected_type": selected_type,
             "reference_structures": references,
             "instruction": (
-                "Write an original Xiaohongshu draft in JSON. Return title_options (5), "
-                "cover_options (3), body, storyboard, tags, cta, and strategies. "
+                "Write one complete, publication-ready Xiaohongshu image-text post in JSON. "
+                "Return title_options (5), cover_options (3), body, storyboard, tags, cta, "
+                "and strategies. Body must use short paragraphs, a strong opening hook, "
+                "scannable section labels, and natural Xiaohongshu rhythm. Do not include "
+                "the title, CTA, or hashtags inside body because they are assembled separately. "
                 "Use only abstract patterns from references and never invent personal experience."
             ),
         }
-        headers = {"Authorization": f"Bearer {self.settings.llm_api_key}"}
-        payload = {
-            "model": self.settings.llm_model,
-            "response_format": {"type": "json_object"},
-            "messages": [
-                {"role": "system", "content": "You are an original Xiaohongshu content editor."},
-                {"role": "user", "content": str(prompt)},
-            ],
-        }
-        async with httpx.AsyncClient(timeout=60) as client:
-            response = await client.post(
-                f"{self.settings.llm_base_url.rstrip('/')}/chat/completions",
-                headers=headers,
-                json=payload,
-            )
-            response.raise_for_status()
-            return response.json()["choices"][0]["message"]["content"]
+        return await self._chat_json("你是坚持原创、事实准确的小红书内容编辑。", prompt)
 
     @staticmethod
-    def _demo_draft(
+    def _finalize_draft(draft: dict[str, Any]) -> dict[str, Any]:
+        title_options = [str(item).strip() for item in draft.get("title_options", []) if str(item).strip()]
+        cover_options = [str(item).strip() for item in draft.get("cover_options", []) if str(item).strip()]
+        if not title_options:
+            raise ValueError("Generated draft is missing title_options")
+        if not cover_options:
+            raise ValueError("Generated draft is missing cover_options")
+
+        body = str(draft.get("body", "")).strip()
+        cta = str(draft.get("cta", "")).strip()
+        tags = [str(item).lstrip("#").strip() for item in draft.get("tags", []) if str(item).strip()]
+        storyboard = [str(item).strip() for item in draft.get("storyboard", []) if str(item).strip()]
+        selected_title = str(draft.get("selected_title") or title_options[0]).strip()
+        selected_cover = str(draft.get("selected_cover") or cover_options[0]).strip()
+        publish_content = "\n\n".join(part for part in [body, cta] if part)
+        topic_line = " ".join(f"#{tag}" for tag in tags)
+        publish_text = "\n\n".join(part for part in [selected_title, publish_content, topic_line] if part)
+
+        return {
+            **draft,
+            "title_options": title_options,
+            "cover_options": cover_options,
+            "selected_title": selected_title,
+            "selected_cover": selected_cover,
+            "body": body,
+            "cta": cta,
+            "tags": tags,
+            "storyboard": storyboard,
+            "publish_text": publish_text,
+            "publish_payload": {
+                "platform": "xiaohongshu",
+                "content_type": "image_text",
+                "title": selected_title,
+                "content": publish_content,
+                "topics": tags,
+                "cover_text": selected_cover,
+                "image_plan": storyboard,
+                "status": "ready_for_review",
+            },
+        }
+
+    async def review(
+        self,
         profile: dict[str, Any],
-        selected_type: TrendType,
+        draft: dict[str, Any],
         notes: list[Note],
     ) -> dict[str, Any]:
-        niche = profile.get("niche", "通勤穿搭")
-        type_name = selected_type["name"]
-        titles = [
-            f"我把{niche}整理成了3个可复制公式",
-            f"不用买新衣，照着这套{type_name}就够了",
-            f"打工人早上少纠结20分钟的穿搭方法",
-            f"适合普通人的一周通勤模板，直接存",
-            f"预算有限，也能把通勤质感穿出来",
-        ]
-        reference_names = "、".join(note["author_name"] for note in notes[:3])
-        body = (
-            "最近把自己的通勤衣橱重新梳理了一遍，才发现真正省时间的不是多买衣服，"
-            "而是提前准备几套可以反复套用的组合。\n\n"
-            "01｜先固定颜色\n"
-            "全身先控制在三个颜色以内。基础色负责稳定，小面积亮色负责提气，"
-            "早上不用重新做一遍选择题。\n\n"
-            "02｜再固定比例\n"
-            "短上装配高腰下装，或者用同色系把纵向线条连起来。"
-            "重点不是追求某一种身材，而是让衣服服务当天的场景。\n\n"
-            "03｜最后替换一个重点\n"
-            "会议日换利落的鞋包，普通办公日用柔软针织，约会或聚餐再增加一件有光泽感的小配饰。\n\n"
-            "这套方法最有用的地方，是每件单品都能回到衣橱里继续组合。"
-            "先从你穿得最多的三件基础款开始，不需要一次把衣橱推倒重来。"
-        )
-        return {
-            "mode": "demo",
-            "title_options": titles,
-            "selected_title": titles[0],
-            "cover_options": ["3个通勤公式", "一周穿搭直接抄", "少买衣服也好看"],
-            "selected_cover": "3个通勤公式",
-            "body": body,
-            "storyboard": [
-                "封面：三套代表性通勤造型并排",
-                "图2：衣橱基础色分组",
-                "图3：三个比例公式示意",
-                "图4：同一套搭配的鞋包变化",
-                "图5：一周场景清单",
+        payload = {
+            "account": profile,
+            "draft": {
+                "title": draft.get("selected_title"),
+                "body": draft.get("body"),
+                "cta": draft.get("cta"),
+                "tags": draft.get("tags", []),
+            },
+            "reference_notes": [
+                {"title": note["title"], "text": note["text"]}
+                for note in notes
             ],
-            "tags": ["通勤穿搭", "一周穿搭", "基础款", "职场穿搭", "衣橱整理"],
-            "cta": "你每天最纠结的是上衣、裤子还是鞋？评论区告诉我。",
-            "strategies": [
-                f"采用“{type_name}”的问题-公式-示例结构",
-                "保留数字承诺，但替换为账号自己的方法和案例",
-                f"参考 {reference_names} 的可收藏信息密度，不复用原句",
-            ],
+            "instruction": (
+                "Audit the draft and return JSON with originality (0-100), account_match "
+                "(0-100), fact_risk (low|medium|high), compliance_risk (low|medium|high), "
+                "and issues. Each issue must contain level (error|warning|suggestion), title, "
+                "and detail. Compare against the supplied references, flag unsupported personal "
+                "experience or claims, and do not assume facts that are not in the inputs."
+            ),
         }
-
-    @staticmethod
-    def review(draft: dict[str, Any]) -> dict[str, Any]:
-        body = draft.get("body", "")
+        result = await self._chat_json("你是严格的小红书原创与合规审核员。", payload)
+        allowed_risks = {"low", "medium", "high"}
+        issues = [
+            {
+                "level": str(item.get("level", "warning")),
+                "title": str(item.get("title", "需要人工确认")),
+                "detail": str(item.get("detail", "")),
+            }
+            for item in result.get("issues", [])
+            if isinstance(item, dict)
+        ]
         return {
-            "originality": 92,
-            "account_match": 94,
-            "fact_risk": "low",
-            "compliance_risk": "low",
-            "word_count": len(body),
-            "issues": [
-                {
-                    "level": "suggestion",
-                    "title": "补充原创图片证据",
-                    "detail": "发布前加入自己的衣橱或穿搭实拍，可进一步增强可信度。",
-                }
-            ],
+            "originality": max(0, min(100, int(result.get("originality", 0)))),
+            "account_match": max(0, min(100, int(result.get("account_match", 0)))),
+            "fact_risk": result.get("fact_risk") if result.get("fact_risk") in allowed_risks else "high",
+            "compliance_risk": result.get("compliance_risk") if result.get("compliance_risk") in allowed_risks else "high",
+            "word_count": len(draft.get("body", "")),
+            "issues": issues,
         }
