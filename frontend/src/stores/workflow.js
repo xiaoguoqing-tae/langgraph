@@ -60,6 +60,9 @@ export const useWorkflowStore = defineStore("workflow", () => {
       topics: draft.value.tags || [],
       cover_text: currentCover.value,
       image_plan: draft.value.storyboard || [],
+      images: draft.value.visual_pages?.map((page) => page.image_url) || [],
+      image_pages: draft.value.visual_pages || [],
+      image_source: "selected_reference_notes",
       status: "ready_for_review",
     };
   });

@@ -27,6 +27,21 @@ export function stringList(value, keys) {
 
 export function normalizeDraft(draft) {
   if (!draft || typeof draft !== "object") return null;
+  const visualPages = Array.isArray(draft.visual_pages)
+    ? draft.visual_pages.filter((page) => page && typeof page === "object" && valueText(page.image_url)).map((page) => ({
+      ...page,
+      image_key: valueText(page.image_key),
+      image_url: valueText(page.image_url),
+      source_note_id: valueText(page.source_note_id),
+      source_note_title: valueText(page.source_note_title),
+      source_url: valueText(page.source_url),
+      source_image_index: Number(page.source_image_index) || 0,
+      role: valueText(page.role),
+      overlay_text: valueText(page.overlay_text),
+      caption: valueText(page.caption),
+      layout: valueText(page.layout),
+    })).slice(0, 9)
+    : [];
   return {
     ...draft,
     title_options: stringList(draft.title_options, ["title", "text", "value", "content"]).slice(0, 5),
@@ -36,6 +51,7 @@ export function normalizeDraft(draft) {
     tags: stringList(draft.tags, ["tag", "name", "topic", "text"]).map((tag) => tag.replace(/^#/, "")).slice(0, 10),
     storyboard: stringList(draft.storyboard, ["scene", "shot", "visual", "copy", "description", "content", "text"]).slice(0, 12),
     strategies: stringList(draft.strategies, ["strategy", "title", "detail", "description", "content", "text"]).slice(0, 8),
+    visual_pages: visualPages,
   };
 }
 
