@@ -92,8 +92,13 @@ async def generate_content(state: WorkflowState) -> dict:
     notes = [
         note for note in state["candidate_notes"] if note["note_id"] in state["selected_note_ids"]
     ]
+    notes = await source.hydrate_notes(notes, state["selected_type"]["keywords"])
+    hydrated_lookup = {note["note_id"]: note for note in notes}
+    candidate_notes = [
+        hydrated_lookup.get(note["note_id"], note) for note in state["candidate_notes"]
+    ]
     draft = await generator.generate(state["profile"], state["selected_type"], notes)
-    return {"draft": draft}
+    return {"draft": draft, "candidate_notes": candidate_notes}
 
 
 async def review_content(state: WorkflowState) -> dict:

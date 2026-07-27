@@ -31,6 +31,8 @@ class ContentSource(Protocol):
         sample_note_ids: list[str] | None = None,
     ) -> list[Note]: ...
 
+    async def hydrate_notes(self, notes: list[Note], keywords: list[str]) -> list[Note]: ...
+
 
 class MCPContentSource:
     name = "xiaohongshu-mcp"
@@ -246,12 +248,18 @@ class MCPContentSource:
 
     async def discover_samples(self, niche: str, window_days: int) -> list[dict[str, Any]]:
         cards = await self._search_cards(niche, window_days)
-        tools = await self._tools()
-        detail_tool = self._find_tool(tools, ["get_feed_detail", "feed_detail", "detail"])
         samples = []
+        detail_tool = None
         for card in cards[:8]:
-            hydrated = await self._hydrate_card(dict(card), [niche], detail_tool)
-            self._recent_cards[hydrated["note_id"]] = dict(hydrated)
+            hydrated = dict(card)
+            if not hydrated["title"]:
+                if detail_tool is None:
+                    tools = await self._tools()
+                    detail_tool = self._find_tool(
+                        tools, ["get_feed_detail", "feed_detail", "detail"]
+                    )
+                hydrated = await self._hydrate_card(hydrated, [niche], detail_tool)
+                self._recent_cards[hydrated["note_id"]] = dict(hydrated)
             if hydrated["title"]:
                 sample = dict(hydrated)
                 sample.pop("_xsec_token", None)
@@ -350,8 +358,6 @@ class MCPContentSource:
         if not candidates:
             raise RuntimeError("xiaohongshu-mcp 未返回匹配的真实笔记")
 
-        tools = await self._tools()
-        detail_tool = self._find_tool(tools, ["get_feed_detail", "feed_detail", "detail"])
         sample_order = {note_id: index for index, note_id in enumerate(sample_note_ids)}
         ranked = self._score_cards(list(candidates.values()))
         ranked.sort(
@@ -362,34 +368,31 @@ class MCPContentSource:
             ),
             reverse=True,
         )
-        ranked = ranked[:12]
-        hydrated = []
+        ranked = [card for card in ranked if card["title"]][:8]
+        if not ranked:
+            raise RuntimeError("真实搜索结果存在，但暂时没有可展示的笔记标题")
         for card in ranked:
-            hydrated_card = await self._hydrate_card(dict(card), keywords, detail_tool)
-            self._recent_cards[hydrated_card["note_id"]] = dict(hydrated_card)
-            if hydrated_card["title"]:
-                hydrated.append(hydrated_card)
-            if len(hydrated) >= 8:
-                break
-        if not hydrated:
-            raise RuntimeError("真实搜索结果存在，但笔记详情暂时无法读取")
-        ranked = self._score_cards(hydrated)
-        ranked.sort(
-            key=lambda card: (
-                card["note_id"] in sample_order,
-                -sample_order.get(card["note_id"], len(sample_order)),
-                card["viral_score"],
-            ),
-            reverse=True,
-        )
-        ranked = ranked[:8]
-        for card in ranked:
+            card["tags"] = keywords[:4]
             card["match_reason"] = (
                 f"真实搜索结果：收藏 {card['collects']}、点赞 {card['likes']}、评论 {card['comments']}"
             )
             card.pop("_xsec_token", None)
             card.pop("_raw_engagement", None)
         return ranked  # type: ignore[return-value]
+
+    async def hydrate_notes(self, notes: list[Note], keywords: list[str]) -> list[Note]:
+        tools = await self._tools()
+        detail_tool = self._find_tool(tools, ["get_feed_detail", "feed_detail", "detail"])
+        hydrated_notes = []
+        for note in notes:
+            cached = self._recent_cards.get(note["note_id"])
+            card = dict(cached or note)
+            hydrated = await self._hydrate_card(card, keywords, detail_tool)
+            self._recent_cards[hydrated["note_id"]] = dict(hydrated)
+            hydrated.pop("_xsec_token", None)
+            hydrated.pop("_raw_engagement", None)
+            hydrated_notes.append(hydrated)
+        return hydrated_notes  # type: ignore[return-value]
 
 
 def create_source(settings: Settings) -> ContentSource:

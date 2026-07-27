@@ -55,6 +55,9 @@ class TestContentSource:
             for index in range(8)
         ]
 
+    async def hydrate_notes(self, notes: list[dict], keywords: list[str]) -> list[dict]:
+        return notes
+
 
 class TestContentGenerator:
     async def discover_types(self, profile: dict, samples: list[dict]) -> list[dict]:

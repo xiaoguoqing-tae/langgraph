@@ -114,7 +114,11 @@ def test_recommended_type_reuses_discovery_search_batch() -> None:
             }
 
     class DetailTool:
+        def __init__(self) -> None:
+            self.calls = 0
+
         async def ainvoke(self, payload: dict) -> dict:
+            self.calls += 1
             index = payload["feed_id"].removeprefix("note-")
             return {
                 "data": {
@@ -127,10 +131,11 @@ def test_recommended_type_reuses_discovery_search_batch() -> None:
             }
 
     search_tool = SearchTool()
+    detail_tool = DetailTool()
     source = MCPContentSource("http://127.0.0.1:18060/mcp")
     source._tool_cache = {
         "search_feeds": search_tool,
-        "get_feed_detail": DetailTool(),
+        "get_feed_detail": detail_tool,
     }
 
     samples = asyncio.run(source.discover_samples("职场穿搭", 7))
@@ -140,8 +145,14 @@ def test_recommended_type_reuses_discovery_search_batch() -> None:
 
     assert samples
     assert search_tool.calls == 1
+    assert detail_tool.calls == 0
     assert len(notes) == 8
     assert notes[0]["note_id"] == "note-11"
+
+    hydrated = asyncio.run(source.hydrate_notes([notes[0]], ["通勤", "公式"]))
+
+    assert detail_tool.calls == 1
+    assert hydrated[0]["text"] == "真实正文 11"
 
 
 def test_custom_type_runs_one_new_search() -> None:
