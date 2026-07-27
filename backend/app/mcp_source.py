@@ -206,6 +206,7 @@ class MCPContentSource:
         # Xiaohongshu A/B tests the filter panel labels. Passing filters makes the
         # MCP browser automation fail when a group such as "笔记类型" is absent.
         # Keep retrieval real and stable by using the tool's keyword-only path.
+        retrieval_mode = "keyword_search"
         try:
             raw = self._as_data(await search_tool.ainvoke({"keyword": query}))
         except Exception:
@@ -213,16 +214,19 @@ class MCPContentSource:
                 raise
             feed_tool = self._find_tool(tools, ["list_feeds", "feeds"])
             raw = self._as_data(await feed_tool.ainvoke({}))
+            retrieval_mode = "feed_fallback"
         items = self._extract_items(raw)
         if not items and allow_feed_fallback:
             feed_tool = self._find_tool(tools, ["list_feeds", "feeds"])
             raw = self._as_data(await feed_tool.ainvoke({}))
             items = self._extract_items(raw)
+            retrieval_mode = "feed_fallback"
         cards = []
         seen = set()
         for item in items:
             card = self._normalize_search_item(item)
             if card and card["note_id"] not in seen:
+                card["retrieval_mode"] = retrieval_mode
                 cards.append(card)
                 seen.add(card["note_id"])
         ranked = self._score_cards(cards)
@@ -391,6 +395,7 @@ class MCPContentSource:
             )
             card.pop("_xsec_token", None)
             card.pop("_raw_engagement", None)
+            card.pop("retrieval_mode", None)
         return ranked  # type: ignore[return-value]
 
     async def hydrate_notes(self, notes: list[Note], keywords: list[str]) -> list[Note]:
@@ -404,6 +409,7 @@ class MCPContentSource:
             self._recent_cards[hydrated["note_id"]] = dict(hydrated)
             hydrated.pop("_xsec_token", None)
             hydrated.pop("_raw_engagement", None)
+            hydrated.pop("retrieval_mode", None)
             hydrated_notes.append(hydrated)
         return hydrated_notes  # type: ignore[return-value]
 

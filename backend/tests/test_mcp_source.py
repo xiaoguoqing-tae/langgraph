@@ -230,3 +230,4 @@ def test_discovery_falls_back_to_real_feed_when_search_times_out() -> None:
     assert feed_tool.calls == 1
     assert len(samples) == 6
     assert samples[0]["note_id"].startswith("feed-note-")
+    assert all(sample["retrieval_mode"] == "feed_fallback" for sample in samples)

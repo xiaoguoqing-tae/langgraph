@@ -41,3 +41,93 @@ def test_trend_types_use_only_real_sample_metrics() -> None:
     assert trend_types[0]["sample_count"] == 2
     assert trend_types[0]["source"] == "xiaohongshu-mcp+llm"
     assert trend_types[0]["sample_note_ids"] == ["note-1", "note-2"]
+
+
+def test_feed_fallback_types_are_adapted_to_account_profile() -> None:
+    samples = [
+        {
+            "note_id": "feed-1",
+            "viral_score": 96,
+            "retrieval_mode": "feed_fallback",
+        },
+        {
+            "note_id": "feed-2",
+            "viral_score": 88,
+            "retrieval_mode": "feed_fallback",
+        },
+    ]
+    result = {
+        "types": [
+            {
+                "name": "反差冲突",
+                "description": "通用推荐流里的冲突内容",
+                "audience_need": "看热闹",
+                "keywords": ["反差", "冲突"],
+                "hook_patterns": ["没想到"],
+                "structure_patterns": ["冲突-解释-结论"],
+                "sample_note_ids": ["feed-1"],
+            },
+            {
+                "name": "清单合集",
+                "description": "通用推荐流里的清单内容",
+                "audience_need": "收藏",
+                "keywords": ["清单"],
+                "hook_patterns": ["一次讲清"],
+                "structure_patterns": ["问题-清单-总结"],
+                "sample_note_ids": ["feed-2"],
+            },
+        ]
+    }
+
+    trend_types = ContentGenerator._finalize_trend_types(
+        {
+            "niche": "男生穿搭",
+            "persona": "实用穿搭顾问",
+            "target_audience": "穿搭新手男生",
+        },
+        samples,
+        result,
+    )
+
+    assert all(item["name"].startswith("男生穿搭｜") for item in trend_types)
+    assert all("实用穿搭顾问" in item["description"] for item in trend_types)
+    assert all(item["audience_need"] == "穿搭新手男生" for item in trend_types)
+    assert all(item["keywords"][0] == "男生穿搭" for item in trend_types)
+    assert all(item["source"] == "xiaohongshu-mcp-feed+llm" for item in trend_types)
+
+
+def test_finalize_draft_flattens_structured_model_fields() -> None:
+    draft = ContentGenerator._finalize_draft(
+        {
+            "title_options": [
+                {"title": "标题一", "reason": "高点击"},
+                {"title": "标题二"},
+            ],
+            "cover_options": {"options": [{"text": "封面一"}, {"text": "封面二"}]},
+            "body": {
+                "opening": "开头钩子",
+                "sections": [
+                    {"heading": "第一部分", "content": "正文内容"},
+                    {"heading": "第二部分", "content": "更多内容"},
+                ],
+            },
+            "storyboard": [
+                {"scene": "封面", "copy": "封面文案"},
+                {"scene": "细节图", "description": "展示单品"},
+            ],
+            "tags": [{"tag": "男生穿搭"}, "#通勤穿搭"],
+            "cta": {"text": "你更喜欢哪一套？"},
+            "strategies": [
+                {"title": "开头", "detail": "先给结论"},
+                {"strategy": "短段落提升阅读节奏"},
+            ],
+        }
+    )
+
+    assert draft["title_options"] == ["标题一", "标题二"]
+    assert draft["cover_options"] == ["封面一", "封面二"]
+    assert "第一部分\n\n正文内容" in draft["body"]
+    assert draft["storyboard"][0] == "封面：封面文案"
+    assert draft["tags"] == ["男生穿搭", "通勤穿搭"]
+    assert draft["cta"] == "你更喜欢哪一套？"
+    assert draft["strategies"][0] == "开头：先给结论"

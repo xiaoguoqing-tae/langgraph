@@ -68,19 +68,26 @@ class ContentGenerator:
                 "collects": sample["collects"],
                 "comments": sample["comments"],
                 "viral_score": sample["viral_score"],
+                "retrieval_mode": sample.get("retrieval_mode", "keyword_search"),
             }
             for sample in samples
         ]
         result = await self._chat_json(
-            "你是小红书内容趋势分析师，只能依据给定的真实搜索样本归纳，不得虚构数据。",
+            (
+                "你是小红书账号内容策略师。真实样本只用于判断爆款结构和互动表现，"
+                "最终类型必须严格符合账号赛道、目标人群、人设、语气和知识边界。"
+            ),
             {
                 "account": profile,
                 "samples": sample_payload,
                 "instruction": (
-                    "Cluster the samples into 3-6 distinct content types. Return JSON with a types array. "
-                    "Each type must contain name, description, audience_need, keywords, hook_patterns, "
-                    "structure_patterns, and sample_note_ids. Every sample_note_id must come from samples. "
-                    "Do not output scores, growth, or fabricated metrics."
+                    "归纳 3-6 个彼此不同、可由该账号持续创作的内容类型，并返回 JSON types 数组。"
+                    "每个类型必须包含 name、description、audience_need、keywords、hook_patterns、"
+                    "structure_patterns、sample_note_ids。name 和 description 必须明确属于 account.niche，"
+                    "并符合 account.persona、account.tone、account.target_audience；不得输出与账号赛道无关的"
+                    "样本主题。retrieval_mode=feed_fallback 表示样本来自通用推荐流，此时只能迁移钩子、节奏、"
+                    "冲突、清单、教程等抽象结构，必须把主题完全改写到账号赛道。每个 sample_note_id 必须来自"
+                    "samples。不得输出分数、增长率或虚构指标。"
                 ),
             },
         )
@@ -109,20 +116,39 @@ class ContentGenerator:
             score = round(
                 sum(int(sample["viral_score"]) for sample in matched_samples) / len(matched_samples)
             )
+            fallback_adaptation = any(
+                sample.get("retrieval_mode") == "feed_fallback" for sample in matched_samples
+            )
             keywords = [
                 str(keyword).strip()
                 for keyword in item.get("keywords") or []
                 if str(keyword).strip()
             ][:5]
+            niche = str(profile["niche"]).strip()
+            persona = str(profile.get("persona", "")).strip()
+            audience = str(profile.get("target_audience", "")).strip()
+            if niche not in name and fallback_adaptation:
+                name = f"{niche}｜{name}"
+            description = str(item.get("description", "")).strip()
+            audience_need = str(item.get("audience_need", "")).strip()
+            if fallback_adaptation:
+                persona_text = f"，保持{persona}的人设" if persona else ""
+                description = f"围绕{niche}{persona_text}，迁移真实爆款样本的内容结构。"
+                audience_need = audience or audience_need
+            keywords = list(dict.fromkeys([niche, *keywords]))[:5]
             trend_types.append(
                 {
                     "type_id": hashlib.sha1(
                         f"{profile['niche']}:{name}".encode()
                     ).hexdigest()[:12],
-                    "source": "xiaohongshu-mcp+llm",
+                    "source": (
+                        "xiaohongshu-mcp-feed+llm"
+                        if fallback_adaptation
+                        else "xiaohongshu-mcp+llm"
+                    ),
                     "name": name[:40],
-                    "description": str(item.get("description", "")).strip(),
-                    "audience_need": str(item.get("audience_need", "")).strip(),
+                    "description": description,
+                    "audience_need": audience_need,
                     "keywords": keywords or [profile["niche"], name],
                     "hook_patterns": [
                         str(value).strip()
@@ -168,26 +194,99 @@ class ContentGenerator:
                 "and strategies. Body must use short paragraphs, a strong opening hook, "
                 "scannable section labels, and natural Xiaohongshu rhythm. Do not include "
                 "the title, CTA, or hashtags inside body because they are assembled separately. "
-                "Use only abstract patterns from references and never invent personal experience."
+                "Every title, paragraph, example, tag, CTA, cover line, and storyboard item must match "
+                "account.niche, account.target_audience, account.persona, account.tone, account.knowledge, "
+                "and account.forbidden_claims. Use only abstract patterns from references; ignore unrelated "
+                "reference topics and never invent personal experience. Return arrays of plain strings for "
+                "title_options, cover_options, storyboard, tags, and strategies; return body and cta as strings."
             ),
         }
         return await self._chat_json("你是坚持原创、事实准确的小红书内容编辑。", prompt)
 
-    @staticmethod
-    def _finalize_draft(draft: dict[str, Any]) -> dict[str, Any]:
-        title_options = [str(item).strip() for item in draft.get("title_options") or [] if str(item).strip()]
-        cover_options = [str(item).strip() for item in draft.get("cover_options") or [] if str(item).strip()]
+    @classmethod
+    def _value_text(cls, value: Any) -> str:
+        if value is None:
+            return ""
+        if isinstance(value, str):
+            return value.strip()
+        if isinstance(value, (int, float, bool)):
+            return str(value)
+        if isinstance(value, list):
+            return "\n\n".join(
+                text for item in value if (text := cls._value_text(item))
+            )
+        if isinstance(value, dict):
+            return "\n\n".join(
+                text for item in value.values() if (text := cls._value_text(item))
+            )
+        return str(value).strip()
+
+    @classmethod
+    def _string_list(cls, value: Any, item_keys: tuple[str, ...]) -> list[str]:
+        if value is None:
+            return []
+        if isinstance(value, str):
+            text = value.strip()
+            if not text:
+                return []
+            if text.startswith("["):
+                try:
+                    return cls._string_list(json.loads(text), item_keys)
+                except json.JSONDecodeError:
+                    pass
+            lines = [line.strip(" -•\t") for line in text.splitlines() if line.strip(" -•\t")]
+            return lines or [text]
+        if isinstance(value, dict):
+            for container_key in ("items", "options", "list", "values"):
+                if container_key in value:
+                    return cls._string_list(value[container_key], item_keys)
+            parts = [cls._value_text(value.get(key)) for key in item_keys if value.get(key)]
+            text = "：".join(dict.fromkeys(part for part in parts if part))
+            return [text] if text else cls._string_list(list(value.values()), item_keys)
+        values = value if isinstance(value, list) else [value]
+        result = []
+        for item in values:
+            if isinstance(item, dict):
+                parts = [cls._value_text(item.get(key)) for key in item_keys if item.get(key)]
+                text = "：".join(dict.fromkeys(part for part in parts if part))
+            else:
+                text = cls._value_text(item)
+            if text and text not in result:
+                result.append(text)
+        return result
+
+    @classmethod
+    def _finalize_draft(cls, draft: dict[str, Any]) -> dict[str, Any]:
+        title_options = cls._string_list(
+            draft.get("title_options"), ("title", "text", "value", "content")
+        )[:5]
+        cover_options = cls._string_list(
+            draft.get("cover_options"), ("text", "title", "copy", "content")
+        )[:3]
         if not title_options:
             raise ValueError("Generated draft is missing title_options")
         if not cover_options:
             raise ValueError("Generated draft is missing cover_options")
 
-        body = str(draft.get("body", "")).strip()
-        cta = str(draft.get("cta", "")).strip()
-        tags = [str(item).lstrip("#").strip() for item in draft.get("tags") or [] if str(item).strip()]
-        storyboard = [str(item).strip() for item in draft.get("storyboard") or [] if str(item).strip()]
-        selected_title = str(draft.get("selected_title") or title_options[0]).strip()
-        selected_cover = str(draft.get("selected_cover") or cover_options[0]).strip()
+        body = cls._value_text(draft.get("body"))
+        if not body:
+            raise ValueError("Generated draft is missing body")
+        cta = cls._value_text(draft.get("cta"))
+        tags = [
+            item.lstrip("#").strip()
+            for item in cls._string_list(draft.get("tags"), ("tag", "name", "topic", "text"))
+            if item.lstrip("#").strip()
+        ][:10]
+        storyboard = cls._string_list(
+            draft.get("storyboard"),
+            ("scene", "shot", "visual", "copy", "description", "content", "text"),
+        )[:12]
+        strategies = cls._string_list(
+            draft.get("strategies"),
+            ("strategy", "title", "detail", "description", "content", "text"),
+        )[:8]
+        selected_title = cls._value_text(draft.get("selected_title")) or title_options[0]
+        selected_cover = cls._value_text(draft.get("selected_cover")) or cover_options[0]
         publish_content = "\n\n".join(part for part in [body, cta] if part)
         topic_line = " ".join(f"#{tag}" for tag in tags)
         publish_text = "\n\n".join(part for part in [selected_title, publish_content, topic_line] if part)
@@ -202,6 +301,7 @@ class ContentGenerator:
             "cta": cta,
             "tags": tags,
             "storyboard": storyboard,
+            "strategies": strategies,
             "publish_text": publish_text,
             "publish_payload": {
                 "platform": "xiaohongshu",
