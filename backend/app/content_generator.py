@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import asyncio
 import hashlib
 import json
 from typing import Any
@@ -28,12 +29,25 @@ class ContentGenerator:
             ],
         }
         async with httpx.AsyncClient(timeout=90) as client:
-            response = await client.post(
-                f"{self.settings.llm_base_url.rstrip('/')}/chat/completions",
-                headers=headers,
-                json=request_payload,
-            )
-            response.raise_for_status()
+            for attempt in range(2):
+                try:
+                    response = await client.post(
+                        f"{self.settings.llm_base_url.rstrip('/')}/chat/completions",
+                        headers=headers,
+                        json=request_payload,
+                    )
+                    response.raise_for_status()
+                    break
+                except httpx.HTTPStatusError as exc:
+                    retryable = exc.response.status_code == 429 or exc.response.status_code >= 500
+                    if not retryable or attempt == 1:
+                        raise RuntimeError(
+                            f"大模型接口请求失败 ({exc.response.status_code})"
+                        ) from exc
+                except (httpx.TimeoutException, httpx.NetworkError) as exc:
+                    if attempt == 1:
+                        raise RuntimeError("大模型接口连接失败或响应超时") from exc
+                await asyncio.sleep(1)
 
         content = response.json()["choices"][0]["message"]["content"]
         if isinstance(content, dict):
@@ -85,7 +99,18 @@ class ContentGenerator:
                 ),
             },
         )
-        return self._finalize_draft(result)
+        for key in ("optimized_draft", "draft", "optimized_post", "post"):
+            nested = result.get(key)
+            if isinstance(nested, dict):
+                result = nested
+                break
+
+        merged = {**draft, **result}
+        if "title_options" in result and "selected_title" not in result:
+            merged.pop("selected_title", None)
+        if "cover_options" in result and "selected_cover" not in result:
+            merged.pop("selected_cover", None)
+        return self._finalize_draft(merged)
 
     async def discover_types(
         self,

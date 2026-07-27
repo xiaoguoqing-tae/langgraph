@@ -143,13 +143,11 @@ def test_optimize_finalizes_structured_model_response() -> None:
         assert payload["review_issues"][0]["title"] == "缩短开头"
         assert payload["current_draft"]["body"] == "用户修改后的正文"
         return {
-            "title_options": [{"title": "优化标题一"}, {"title": "优化标题二"}],
-            "cover_options": {"options": [{"text": "优化封面"}]},
-            "body": {"opening": "直接给结论", "detail": "保留有效信息"},
-            "storyboard": [{"scene": "封面", "copy": "优化封面"}],
-            "tags": [{"tag": "职场穿搭"}],
-            "cta": {"text": "你会怎么搭？"},
-            "strategies": [{"title": "开头", "detail": "缩短铺垫"}],
+            "draft": {
+                "body": {"opening": "直接给结论", "detail": "保留有效信息"},
+                "cta": {"text": "你会怎么搭？"},
+                "strategies": [{"title": "开头", "detail": "缩短铺垫"}],
+            }
         }
 
     generator._chat_json = fake_chat_json
@@ -158,16 +156,20 @@ def test_optimize_finalizes_structured_model_response() -> None:
             {"niche": "职场穿搭"},
             {"name": "通勤公式"},
             {
-                "title_options": ["原始标题"],
-                "cover_options": ["原始封面"],
+                "title_options": ["保留标题"],
+                "cover_options": ["保留封面"],
                 "body": "用户修改后的正文",
+                "storyboard": ["保留分镜"],
+                "tags": ["职场穿搭"],
             },
             [{"level": "suggestion", "title": "缩短开头", "detail": "更快进入主题"}],
             [{"title": "参考标题", "text": "参考正文", "tags": ["通勤"]}],
         )
     )
 
-    assert optimized["title_options"] == ["优化标题一", "优化标题二"]
-    assert optimized["cover_options"] == ["优化封面"]
+    assert optimized["title_options"] == ["保留标题"]
+    assert optimized["cover_options"] == ["保留封面"]
+    assert optimized["storyboard"] == ["保留分镜"]
+    assert optimized["tags"] == ["职场穿搭"]
     assert optimized["body"] == "直接给结论\n\n保留有效信息"
     assert optimized["publish_payload"]["status"] == "ready_for_review"
