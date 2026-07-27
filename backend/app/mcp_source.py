@@ -195,16 +195,29 @@ class MCPContentSource:
             card["viral_score"] = round(60 + ratio * 39)
         return sorted(cards, key=lambda item: (item["viral_score"], item["collects"], item["likes"]), reverse=True)
 
-    async def _search_cards(self, query: str, window_days: int) -> list[dict[str, Any]]:
+    async def _search_cards(
+        self,
+        query: str,
+        window_days: int,
+        allow_feed_fallback: bool = False,
+    ) -> list[dict[str, Any]]:
         tools = await self._tools()
         search_tool = self._find_tool(tools, ["search_feeds", "search_notes", "search"])
         # Xiaohongshu A/B tests the filter panel labels. Passing filters makes the
         # MCP browser automation fail when a group such as "笔记类型" is absent.
         # Keep retrieval real and stable by using the tool's keyword-only path.
-        raw = self._as_data(
-            await search_tool.ainvoke({"keyword": query})
-        )
+        try:
+            raw = self._as_data(await search_tool.ainvoke({"keyword": query}))
+        except Exception:
+            if not allow_feed_fallback:
+                raise
+            feed_tool = self._find_tool(tools, ["list_feeds", "feeds"])
+            raw = self._as_data(await feed_tool.ainvoke({}))
         items = self._extract_items(raw)
+        if not items and allow_feed_fallback:
+            feed_tool = self._find_tool(tools, ["list_feeds", "feeds"])
+            raw = self._as_data(await feed_tool.ainvoke({}))
+            items = self._extract_items(raw)
         cards = []
         seen = set()
         for item in items:
@@ -247,7 +260,7 @@ class MCPContentSource:
         return payload.get("data", payload)
 
     async def discover_samples(self, niche: str, window_days: int) -> list[dict[str, Any]]:
-        cards = await self._search_cards(niche, window_days)
+        cards = await self._search_cards(niche, window_days, allow_feed_fallback=True)
         samples = []
         detail_tool = None
         for card in cards[:8]:

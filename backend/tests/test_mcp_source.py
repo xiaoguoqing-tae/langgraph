@@ -192,3 +192,41 @@ def test_custom_type_runs_one_new_search() -> None:
     assert search_tool.calls == 1
     assert search_tool.payload == {"keyword": "租房改造 小户型 收纳"}
     assert notes[0]["note_id"] == "custom-note"
+
+
+def test_discovery_falls_back_to_real_feed_when_search_times_out() -> None:
+    class SearchTool:
+        async def ainvoke(self, payload: dict) -> dict:
+            raise RuntimeError("context deadline exceeded")
+
+    class FeedTool:
+        def __init__(self) -> None:
+            self.calls = 0
+
+        async def ainvoke(self, payload: dict) -> dict:
+            self.calls += 1
+            return {
+                "feeds": [
+                    {
+                        "id": f"feed-note-{index}",
+                        "noteCard": {
+                            "displayTitle": f"真实推荐流笔记 {index}",
+                            "interactInfo": {"likedCount": str(100 - index)},
+                        },
+                    }
+                    for index in range(6)
+                ]
+            }
+
+    feed_tool = FeedTool()
+    source = MCPContentSource("http://127.0.0.1:18060/mcp")
+    source._tool_cache = {
+        "search_feeds": SearchTool(),
+        "list_feeds": feed_tool,
+    }
+
+    samples = asyncio.run(source.discover_samples("男生穿搭", 7))
+
+    assert feed_tool.calls == 1
+    assert len(samples) == 6
+    assert samples[0]["note_id"].startswith("feed-note-")
