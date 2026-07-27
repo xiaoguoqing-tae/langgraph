@@ -15,4 +15,5 @@ export const api = {
   getRun: (runId) => request(`/runs/${runId}`),
   selectType: (runId, selection) => request(`/runs/${runId}/type`, { method: "POST", body: JSON.stringify(selection) }),
   selectNotes: (runId, noteIds) => request(`/runs/${runId}/notes`, { method: "POST", body: JSON.stringify({ note_ids: noteIds }) }),
+  optimizeReview: (runId, payload) => request(`/runs/${runId}/optimize`, { method: "POST", body: JSON.stringify(payload) }),
 };

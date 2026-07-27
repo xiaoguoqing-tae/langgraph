@@ -265,6 +265,7 @@ a { color: inherit; }
 .publish-preview > strong { display: block; font-size: 15px; line-height: 1.5; }
 .publish-preview pre { max-height: 260px; margin: 10px 0 12px; overflow: auto; white-space: pre-wrap; font: inherit; color: #4d485b; font-size: 11px; line-height: 1.75; }
 .review-subheading { display: flex; align-items: center; gap: 6px; margin-top: 14px; color: #7b5e16; font-size: 11px; }
+.review-optimize-all { min-height: 32px; margin-left: auto; padding: 0 10px; }
 .review-issue { display: grid; grid-template-columns: 32px 1fr auto; gap: 10px; align-items: center; margin-top: 14px; padding: 12px; border: 1px solid #f0dca3; border-radius: 8px; background: #fffaf0; }
 .issue-icon { width: 32px; height: 32px; display: grid; place-items: center; border-radius: 8px; color: #936d0d; background: var(--yellow-soft); }
 .review-issue strong { font-size: 11px; }

@@ -130,6 +130,27 @@ export const useWorkflowStore = defineStore("workflow", () => {
     return run.value;
   }
 
+  async function optimizeReview(issueIndexes = null) {
+    if (!run.value?.run_id || !run.value?.draft) return null;
+    const draftPayload = {
+      ...run.value.draft,
+      selected_title: currentTitle.value,
+      selected_cover: currentCover.value,
+    };
+    run.value = normalizeRun(await withLoading(
+      issueIndexes?.length === 1 ? "正在按审核建议优化文案" : "正在优化全部审核建议",
+      () => api.optimizeReview(run.value.run_id, {
+        issue_indexes: issueIndexes,
+        draft: draftPayload,
+      }),
+    ));
+    const titleIndex = run.value.draft?.title_options?.indexOf(run.value.draft.selected_title) ?? -1;
+    const coverIndex = run.value.draft?.cover_options?.indexOf(run.value.draft.selected_cover) ?? -1;
+    activeTitleIndex.value = titleIndex >= 0 ? titleIndex : 0;
+    activeCoverIndex.value = coverIndex >= 0 ? coverIndex : 0;
+    return run.value;
+  }
+
   function updateBody(value) { if (run.value?.draft) run.value.draft.body = value; }
   function reset() {
     run.value = null; selectedTypeId.value = ""; selectedNoteIds.value = [];
@@ -140,6 +161,6 @@ export const useWorkflowStore = defineStore("workflow", () => {
     profile, run, config, loginQr, loading, loadingLabel, error, selectedTypeId, selectedNoteIds,
     customType, typeMode, activeTitleIndex, activeCoverIndex, trendTypes, notes, draft,
     review, isReady, readinessIssues, currentTitle, currentCover, publishPayload, publishText,
-    loadConfig, loadLoginQr, start, chooseType, toggleNote, chooseNotes, updateBody, reset,
+    loadConfig, loadLoginQr, start, chooseType, toggleNote, chooseNotes, optimizeReview, updateBody, reset,
   };
 });
