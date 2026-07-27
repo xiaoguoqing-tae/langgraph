@@ -220,7 +220,7 @@ class MCPContentSource:
 
     async def check_login(self) -> dict[str, Any]:
         try:
-            async with httpx.AsyncClient(timeout=15) as client:
+            async with httpx.AsyncClient(timeout=45) as client:
                 response = await client.get(f"{self.http_base_url}/api/v1/login/status")
                 response.raise_for_status()
             payload = response.json()
