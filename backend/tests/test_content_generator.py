@@ -1,3 +1,6 @@
+import asyncio
+from types import SimpleNamespace
+
 from app.content_generator import ContentGenerator
 
 
@@ -131,3 +134,40 @@ def test_finalize_draft_flattens_structured_model_fields() -> None:
     assert draft["tags"] == ["男生穿搭", "通勤穿搭"]
     assert draft["cta"] == "你更喜欢哪一套？"
     assert draft["strategies"][0] == "开头：先给结论"
+
+
+def test_optimize_finalizes_structured_model_response() -> None:
+    generator = ContentGenerator(SimpleNamespace(llm_mode="api", llm_api_key="test"))
+
+    async def fake_chat_json(system_prompt: str, payload: dict) -> dict:
+        assert payload["review_issues"][0]["title"] == "缩短开头"
+        assert payload["current_draft"]["body"] == "用户修改后的正文"
+        return {
+            "title_options": [{"title": "优化标题一"}, {"title": "优化标题二"}],
+            "cover_options": {"options": [{"text": "优化封面"}]},
+            "body": {"opening": "直接给结论", "detail": "保留有效信息"},
+            "storyboard": [{"scene": "封面", "copy": "优化封面"}],
+            "tags": [{"tag": "职场穿搭"}],
+            "cta": {"text": "你会怎么搭？"},
+            "strategies": [{"title": "开头", "detail": "缩短铺垫"}],
+        }
+
+    generator._chat_json = fake_chat_json
+    optimized = asyncio.run(
+        generator.optimize(
+            {"niche": "职场穿搭"},
+            {"name": "通勤公式"},
+            {
+                "title_options": ["原始标题"],
+                "cover_options": ["原始封面"],
+                "body": "用户修改后的正文",
+            },
+            [{"level": "suggestion", "title": "缩短开头", "detail": "更快进入主题"}],
+            [{"title": "参考标题", "text": "参考正文", "tags": ["通勤"]}],
+        )
+    )
+
+    assert optimized["title_options"] == ["优化标题一", "优化标题二"]
+    assert optimized["cover_options"] == ["优化封面"]
+    assert optimized["body"] == "直接给结论\n\n保留有效信息"
+    assert optimized["publish_payload"]["status"] == "ready_for_review"

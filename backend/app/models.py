@@ -48,6 +48,11 @@ class NoteSelection(BaseModel):
         return value
 
 
+class ReviewOptimizationRequest(BaseModel):
+    issue_indexes: list[int] | None = Field(default=None, max_length=10)
+    draft: dict[str, Any] | None = None
+
+
 class TrendType(TypedDict):
     type_id: str
     source: str

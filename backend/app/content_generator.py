@@ -55,6 +55,38 @@ class ContentGenerator:
         draft = await self._generate_with_api(profile, selected_type, notes)
         return self._finalize_draft(draft)
 
+    async def optimize(
+        self,
+        profile: dict[str, Any],
+        selected_type: TrendType,
+        draft: dict[str, Any],
+        issues: list[dict[str, Any]],
+        notes: list[Note],
+    ) -> dict[str, Any]:
+        result = await self._chat_json(
+            "你是严谨的小红书内容优化编辑，只修改审核意见指出的问题，并保持原创和账号人设。",
+            {
+                "account": profile,
+                "selected_type": selected_type,
+                "current_draft": draft,
+                "review_issues": issues,
+                "reference_notes": [
+                    {"title": note["title"], "text": note["text"], "tags": note["tags"]}
+                    for note in notes
+                ],
+                "instruction": (
+                    "Apply every supplied review issue and return one complete, publication-ready "
+                    "Xiaohongshu image-text post as JSON. Return title_options (5), cover_options (3), "
+                    "selected_title, selected_cover, body, storyboard, tags, cta, and strategies. "
+                    "Preserve useful content and the user's edits outside the requested changes. Every "
+                    "field must match the account profile and selected content type. Use reference notes "
+                    "only for abstract structure and rhythm; do not copy wording, invent experience, or "
+                    "add unsupported claims. Body must not repeat the title, CTA, or hashtags."
+                ),
+            },
+        )
+        return self._finalize_draft(result)
+
     async def discover_types(
         self,
         profile: dict[str, Any],

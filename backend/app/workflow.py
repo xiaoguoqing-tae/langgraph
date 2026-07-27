@@ -190,6 +190,54 @@ async def resume_run(run_id: str, payload: dict) -> dict:
     return snapshot_payload(await graph.aget_state(config))
 
 
+async def optimize_run(
+    run_id: str,
+    issue_indexes: list[int] | None,
+    draft_override: dict | None,
+) -> dict:
+    config = graph_config(run_id)
+    snapshot = await graph.aget_state(config)
+    if not snapshot.values:
+        raise KeyError(run_id)
+
+    values = snapshot.values
+    review = values.get("review") or {}
+    all_issues = review.get("issues") or []
+    if not all_issues:
+        raise ValueError("当前没有可优化的审核建议")
+
+    if issue_indexes:
+        unique_indexes = list(dict.fromkeys(issue_indexes))
+        if any(index < 0 or index >= len(all_issues) for index in unique_indexes):
+            raise ValueError("审核建议索引无效")
+        selected_issues = [all_issues[index] for index in unique_indexes]
+    else:
+        selected_issues = all_issues
+
+    current_draft = ContentGenerator._finalize_draft(
+        draft_override or values.get("draft") or {}
+    )
+    notes = [
+        note
+        for note in values.get("candidate_notes", [])
+        if note["note_id"] in values.get("selected_note_ids", [])
+    ]
+    optimized_draft = await generator.optimize(
+        values["profile"],
+        values["selected_type"],
+        current_draft,
+        selected_issues,
+        notes,
+    )
+    optimized_review = await generator.review(values["profile"], optimized_draft, notes)
+    await graph.aupdate_state(
+        config,
+        {"draft": optimized_draft, "review": optimized_review},
+        as_node="review_content",
+    )
+    return snapshot_payload(await graph.aget_state(config))
+
+
 async def get_run(run_id: str) -> dict:
     snapshot = await graph.aget_state(graph_config(run_id))
     if not snapshot.values:

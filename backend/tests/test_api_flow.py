@@ -94,14 +94,36 @@ class TestContentGenerator:
             }
         )
 
+    async def optimize(
+        self,
+        profile: dict,
+        selected_type: dict,
+        draft: dict,
+        issues: list[dict],
+        notes: list[dict],
+    ) -> dict:
+        return ContentGenerator._finalize_draft(
+            {
+                **draft,
+                "body": f"{draft['body']}\n\n已优化：{issues[0]['title']}",
+            }
+        )
+
     async def review(self, profile: dict, draft: dict, notes: list[dict]) -> dict:
+        optimized = "已优化" in draft["body"]
         return {
-            "originality": 91,
-            "account_match": 93,
+            "originality": 96 if optimized else 91,
+            "account_match": 97 if optimized else 93,
             "fact_risk": "low",
             "compliance_risk": "low",
             "word_count": len(draft["body"]),
-            "issues": [],
+            "issues": [] if optimized else [
+                {
+                    "level": "suggestion",
+                    "title": "缩短开头",
+                    "detail": "让首段更快进入主题。",
+                }
+            ],
         }
 
 
@@ -170,6 +192,21 @@ def test_complete_workflow_with_real_service_contracts() -> None:
     assert run["draft"]["publish_payload"]["content_type"] == "image_text"
     assert run["draft"]["cta"] in run["draft"]["publish_payload"]["content"]
     assert run["review"]["originality"] == 91
+
+    optimized = client.post(
+        f"/api/runs/{run['run_id']}/optimize",
+        json={
+            "issue_indexes": [0],
+            "draft": {**run["draft"], "body": "这是用户在编辑器中修改后的正文。"},
+        },
+    )
+    assert optimized.status_code == 200, optimized.text
+    run = optimized.json()
+    assert run["stage"] == "completed"
+    assert "这是用户在编辑器中修改后的正文。" in run["draft"]["body"]
+    assert "已优化：缩短开头" in run["draft"]["body"]
+    assert run["review"]["originality"] == 96
+    assert run["review"]["issues"] == []
 
 
 def test_feed_fallback_type_runs_a_fresh_keyword_search() -> None:
