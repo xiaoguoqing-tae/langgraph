@@ -1,5 +1,5 @@
 <script setup>
-import { Check, FileCheck2, FilePenLine, Flame, Layers3, Settings2, X } from "lucide-vue-next";
+import { Check, FileCheck2, FilePenLine, Flame, Layers3, Settings2, UserRound, X } from "lucide-vue-next";
 import { computed } from "vue";
 import { useRoute, useRouter } from "vue-router";
 import { useWorkflowStore } from "../stores/workflow";
@@ -27,7 +27,7 @@ function canVisit(step) {
   <aside class="sidebar" :class="{ 'mobile-open': mobileOpen }">
     <button class="icon-button mobile-sidebar-close" title="关闭创作流程" aria-label="关闭创作流程" @click="emit('close')"><X :size="18" /></button>
     <div class="brand-block"><div class="brand-mark"><Flame :size="20" /></div><div><strong>爆款工坊</strong><span>Viral Note Studio</span></div></div>
-    <div class="account-card"><img src="/assets/avatar.jpg" alt="通勤灵感簿账号头像" /><div class="account-copy"><strong>{{ store.profile.account_name }}</strong><span>{{ store.profile.niche }}</span></div><span class="online-dot" title="小红书已连接"></span></div>
+    <div class="account-card"><span class="account-avatar" aria-hidden="true"><UserRound :size="20" /></span><div class="account-copy"><strong>{{ store.profile.account_name || "未设置账号" }}</strong><span>{{ store.profile.niche || "等待填写内容赛道" }}</span></div><span class="online-dot" :class="{ offline: !store.config?.login?.connected }" :title="store.config?.login?.connected ? '小红书已连接' : '小红书未连接'"></span></div>
     <div class="progress-heading"><span>创作流程</span><strong>{{ Math.round(((current - 1) / 4) * 100) }}%</strong></div>
     <div class="progress-track"><span :style="{ width: `${Math.max(6, ((current - 1) / 4) * 100)}%` }"></span></div>
     <nav class="workflow-nav" aria-label="创作流程">
@@ -38,8 +38,8 @@ function canVisit(step) {
     </nav>
     <div class="drafts-block">
       <div class="section-label"><span>最近草稿</span><button @click="store.reset(); router.push('/setup')">新建</button></div>
-      <button class="draft-item active"><FilePenLine :size="15" /><span><strong>通勤公式整理</strong><small>刚刚自动保存</small></span></button>
-      <button class="draft-item"><FilePenLine :size="15" /><span><strong>一衣多穿实验</strong><small>昨天 18:42</small></span></button>
+      <button v-if="store.draft" class="draft-item active" @click="router.push('/compose')"><FilePenLine :size="15" /><span><strong>{{ store.currentTitle || "未命名草稿" }}</strong><small>本次真实运行</small></span></button>
+      <p v-else class="draft-empty">暂无真实草稿</p>
     </div>
     <button class="mobile-settings" @click="emit('open-settings')"><Settings2 :size="18" />模型与连接</button>
   </aside>

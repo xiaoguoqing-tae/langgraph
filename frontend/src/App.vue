@@ -1,16 +1,32 @@
 <script setup>
 import { Menu, Settings2 } from "lucide-vue-next";
-import { onMounted, ref } from "vue";
-import { RouterView } from "vue-router";
+import { onMounted, ref, watch } from "vue";
+import { RouterView, useRoute, useRouter } from "vue-router";
 import StageHeader from "./components/StageHeader.vue";
 import StatusPanel from "./components/StatusPanel.vue";
 import WorkflowSidebar from "./components/WorkflowSidebar.vue";
 import { useWorkflowStore } from "./stores/workflow";
 
 const store = useWorkflowStore();
+const route = useRoute();
+const router = useRouter();
 const settingsOpen = ref(false);
 const workflowOpen = ref(false);
 onMounted(() => store.loadConfig());
+
+watch(
+  [() => route.name, () => store.run],
+  ([routeName, run]) => {
+    const routeIsAvailable = {
+      trends: Boolean(run?.trend_types?.length),
+      notes: Boolean(run?.candidate_notes?.length),
+      compose: Boolean(run?.draft),
+      review: Boolean(run?.draft && run?.review),
+    }[routeName];
+    if (routeIsAvailable === false) router.replace("/setup");
+  },
+  { immediate: true },
+);
 </script>
 
 <template>
@@ -22,7 +38,7 @@ onMounted(() => store.loadConfig());
         <button class="icon-button" title="模型与连接" aria-label="模型与连接" @click="settingsOpen = true"><Settings2 :size="19" /></button>
       </div>
       <StageHeader />
-      <div v-if="store.isDemo && store.run" class="demo-notice">当前为演示数据，用于验证完整交互；切换到 MCP 后将展示真实笔记和指标。</div>
+      <div v-if="store.config && !store.isReady" class="connection-notice" role="status"><strong>真实服务尚未就绪</strong><span>{{ store.readinessIssues.join("；") }}</span></div>
       <div v-if="store.error" class="global-error" role="alert">{{ store.error }}</div>
       <RouterView />
     </main>

@@ -15,7 +15,7 @@ async function submit() { await store.chooseType(); router.push("/notes"); }
     <div v-if="store.typeMode === 'recommended'" class="type-grid">
       <button v-for="item in store.trendTypes" :key="item.type_id" class="trend-card" :class="{ selected: store.selectedTypeId === item.type_id }" @click="store.selectedTypeId = item.type_id">
         <span class="check-badge"><Check :size="14" /></span>
-        <div class="trend-card-top"><span class="trend-score"><Flame :size="14" />{{ item.trend_score }}</span><span class="growth"><TrendingUp :size="14" />近 {{ store.profile.trend_window_days }} 天 +{{ item.growth }}%</span></div>
+        <div class="trend-card-top"><span class="trend-score"><Flame :size="14" />{{ item.trend_score }}</span><span class="growth"><TrendingUp :size="14" />{{ item.growth == null ? `近 ${store.profile.trend_window_days} 天实时样本` : `+${item.growth}%` }}</span></div>
         <h3>{{ item.name }}</h3><p>{{ item.description }}</p>
         <div class="tag-row"><span v-for="tag in item.keywords" :key="tag">{{ tag }}</span></div>
         <div class="trend-card-footer"><span>{{ item.sample_count }} 篇样本</span><span>查看结构 <ChevronDown :size="13" /></span></div>

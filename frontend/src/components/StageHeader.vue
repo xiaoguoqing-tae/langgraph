@@ -19,7 +19,7 @@ const metrics = computed(() => {
     { icon: Database, label: "趋势样本", value: store.trendTypes.reduce((sum, item) => sum + item.sample_count, 0) },
     { icon: Sparkles, label: "有效类型", value: store.trendTypes.length },
     { icon: Clock3, label: "时间范围", value: `${store.profile.trend_window_days} 天` },
-    { icon: CheckCircle2, label: "数据来源", value: store.isDemo ? "演示" : "MCP" },
+    { icon: CheckCircle2, label: "数据来源", value: "真实 MCP" },
   ];
   if (route.name === "notes") return [
     { icon: Database, label: "搜索结果", value: store.notes.length },

@@ -10,6 +10,7 @@ async function request(path, options = {}) {
 
 export const api = {
   config: () => request("/config/status"),
+  loginQr: () => request("/config/login/qrcode"),
   createRun: (profile) => request("/runs", { method: "POST", body: JSON.stringify({ profile }) }),
   getRun: (runId) => request(`/runs/${runId}`),
   selectType: (runId, selection) => request(`/runs/${runId}/type`, { method: "POST", body: JSON.stringify(selection) }),
