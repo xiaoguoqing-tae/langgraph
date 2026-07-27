@@ -1,6 +1,7 @@
 import { computed, ref, watch } from "vue";
 import { defineStore } from "pinia";
 import { api } from "../services/api";
+import { normalizeRun } from "../utils/normalize";
 
 const defaultProfile = {
   account_name: "",
@@ -26,7 +27,7 @@ function readStored(key, fallback) {
 
 export const useWorkflowStore = defineStore("workflow", () => {
   const profile = ref(readStored(PROFILE_STORAGE_KEY, { ...defaultProfile }));
-  const run = ref(readStored("viral-studio-run", null));
+  const run = ref(normalizeRun(readStored("viral-studio-run", null)));
   const config = ref(null);
   const loginQr = ref(null);
   const loading = ref(false);
@@ -89,7 +90,7 @@ export const useWorkflowStore = defineStore("workflow", () => {
       config.value = { ready: false, issues: [caught.message], source_mode: "offline", login: { connected: false, detail: caught.message }, llm: { mode: "api", model: "未连接", configured: false } };
     }
     if (run.value?.run_id) {
-      try { run.value = await api.getRun(run.value.run_id); }
+      try { run.value = normalizeRun(await api.getRun(run.value.run_id)); }
       catch { run.value = null; }
     }
   }
@@ -101,7 +102,7 @@ export const useWorkflowStore = defineStore("workflow", () => {
 
   async function start() {
     if (!isReady.value) throw new Error(readinessIssues.value.join("；") || "真实服务尚未就绪");
-    run.value = await withLoading("正在搜索近期内容并分析爆款类型", () => api.createRun(profile.value));
+    run.value = normalizeRun(await withLoading("正在搜索近期内容并分析爆款类型", () => api.createRun(profile.value)));
     selectedTypeId.value = "";
     selectedNoteIds.value = [];
     return run.value;
@@ -111,7 +112,7 @@ export const useWorkflowStore = defineStore("workflow", () => {
     const selection = typeMode.value === "custom"
       ? { mode: "custom", custom_text: customType.value }
       : { mode: "recommended", type_id: selectedTypeId.value };
-    run.value = await withLoading("正在验证类型并筛选 8 篇真实笔记", () => api.selectType(run.value.run_id, selection));
+    run.value = normalizeRun(await withLoading("正在验证类型并筛选 8 篇真实笔记", () => api.selectType(run.value.run_id, selection)));
     selectedNoteIds.value = [];
     return run.value;
   }
@@ -123,7 +124,7 @@ export const useWorkflowStore = defineStore("workflow", () => {
   }
 
   async function chooseNotes() {
-    run.value = await withLoading("正在拆解参考结构并生成原创内容", () => api.selectNotes(run.value.run_id, selectedNoteIds.value));
+    run.value = normalizeRun(await withLoading("正在拆解参考结构并生成原创内容", () => api.selectNotes(run.value.run_id, selectedNoteIds.value)));
     activeTitleIndex.value = 0;
     activeCoverIndex.value = 0;
     return run.value;
