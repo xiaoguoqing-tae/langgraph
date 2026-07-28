@@ -4,8 +4,8 @@ from fastapi import FastAPI, HTTPException
 from fastapi.middleware.cors import CORSMiddleware
 
 from .config import settings
-from .models import CreateRunRequest, NoteSelection, ReviewOptimizationRequest, TypeSelection
-from .workflow import get_run, optimize_run, resume_run, source, start_run
+from .models import CreateRunRequest, NoteSelection, PublishRequest, ReviewOptimizationRequest, TypeSelection
+from .workflow import get_run, optimize_run, publish_run, resume_run, source, start_run
 
 
 app = FastAPI(title="爆款工坊 API", version="0.1.0")
@@ -122,3 +122,17 @@ async def optimize_review(run_id: str, request: ReviewOptimizationRequest) -> di
         raise HTTPException(status_code=422, detail=str(exc)) from exc
     except Exception as exc:
         raise HTTPException(status_code=502, detail=str(exc)) from exc
+
+
+@app.post("/api/runs/{run_id}/publish")
+async def publish_content(run_id: str, request: PublishRequest) -> dict:
+    try:
+        return await publish_run(run_id, request.model_dump())
+    except KeyError as exc:
+        raise HTTPException(status_code=404, detail="Run not found") from exc
+    except PermissionError as exc:
+        raise HTTPException(status_code=503, detail=str(exc)) from exc
+    except ValueError as exc:
+        raise HTTPException(status_code=422, detail=str(exc)) from exc
+    except Exception as exc:
+        raise HTTPException(status_code=502, detail=f"小红书发布失败: {exc}") from exc

@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+from datetime import datetime, timezone
 from uuid import uuid4
 
 from langgraph.checkpoint.memory import InMemorySaver
@@ -162,6 +163,7 @@ def snapshot_payload(snapshot) -> dict:
         "selected_note_ids": values.get("selected_note_ids", []),
         "draft": values.get("draft"),
         "review": values.get("review"),
+        "publish_result": values.get("publish_result"),
     }
 
 
@@ -251,3 +253,52 @@ async def get_run(run_id: str) -> dict:
     if not snapshot.values:
         raise KeyError(run_id)
     return snapshot_payload(snapshot)
+
+
+async def publish_run(run_id: str, payload: dict) -> dict:
+    config = graph_config(run_id)
+    snapshot = await graph.aget_state(config)
+    if not snapshot.values:
+        raise KeyError(run_id)
+
+    values = snapshot.values
+    if not values.get("review") or not values.get("draft"):
+        raise ValueError("内容尚未完成生成和审核")
+    if (values.get("publish_result") or {}).get("status") == "published":
+        raise ValueError("该内容已经发布，请勿重复提交")
+
+    draft_images = {
+        str(page.get("image_url"))
+        for page in values["draft"].get("visual_pages", [])
+        if page.get("image_url")
+    }
+    if any(image not in draft_images for image in payload["images"]):
+        raise ValueError("发布图片必须来自当前勾选的参考笔记")
+
+    login = await source.check_login()
+    if not login.get("connected"):
+        raise PermissionError(str(login.get("detail") or "小红书 MCP 尚未登录"))
+
+    mcp_result = await source.publish_image_text(
+        run_id=run_id,
+        title=payload["title"],
+        content=payload["content"],
+        topics=payload["topics"],
+        images=payload["images"],
+        visibility=payload["visibility"],
+        is_original=payload["is_original"],
+    )
+    publish_result = {
+        "status": "published",
+        "published_at": datetime.now(timezone.utc).isoformat(),
+        "account_name": login.get("account_name") or values["profile"].get("account_name"),
+        "title": payload["title"],
+        "image_count": len(payload["images"]),
+        "mcp_result": mcp_result,
+    }
+    await graph.aupdate_state(
+        config,
+        {"publish_result": publish_result},
+        as_node="review_content",
+    )
+    return snapshot_payload(await graph.aget_state(config))

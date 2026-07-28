@@ -250,3 +250,47 @@ def test_discovery_falls_back_to_real_feed_when_search_times_out() -> None:
     assert len(samples) == 6
     assert samples[0]["note_id"].startswith("feed-note-")
     assert all(sample["retrieval_mode"] == "feed_fallback" for sample in samples)
+
+
+def test_publish_uses_downloaded_images_and_official_tool(
+    monkeypatch,
+) -> None:
+    class PublishTool:
+        def __init__(self) -> None:
+            self.payload = None
+
+        async def ainvoke(self, payload: dict) -> dict:
+            self.payload = payload
+            return {"message": "发布成功", "feed_id": "new-note"}
+
+    publish_tool = PublishTool()
+    source = MCPContentSource("http://127.0.0.1:18060/mcp")
+    source._tool_cache = {"publish_content": publish_tool}
+
+    async def fake_download(run_id: str, images: list[str]) -> list[str]:
+        assert run_id == "run-123"
+        assert images == ["https://example.com/image.jpg"]
+        return ["/app/images/run-123-01.jpg"]
+
+    monkeypatch.setattr(source, "_download_publish_images", fake_download)
+    result = asyncio.run(
+        source.publish_image_text(
+            run_id="run-123",
+            title="测试标题",
+            content="测试正文",
+            topics=["测试话题"],
+            images=["https://example.com/image.jpg"],
+            visibility="公开可见",
+            is_original=False,
+        )
+    )
+
+    assert result["feed_id"] == "new-note"
+    assert publish_tool.payload == {
+        "title": "测试标题",
+        "content": "测试正文",
+        "images": ["/app/images/run-123-01.jpg"],
+        "tags": ["测试话题"],
+        "visibility": "公开可见",
+        "is_original": False,
+    }

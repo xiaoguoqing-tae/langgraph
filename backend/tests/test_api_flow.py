@@ -9,7 +9,11 @@ from app.content_generator import ContentGenerator
 
 
 class TestContentSource:
+    __test__ = False
     name = "test-mcp"
+
+    def __init__(self) -> None:
+        self.publish_calls = []
 
     async def check_login(self) -> dict:
         return {"connected": True, "account_name": "测试账号", "mode": self.name}
@@ -63,6 +67,28 @@ class TestContentSource:
 
     async def hydrate_notes(self, notes: list[dict], keywords: list[str]) -> list[dict]:
         return notes
+
+    async def publish_image_text(
+        self,
+        run_id: str,
+        title: str,
+        content: str,
+        topics: list[str],
+        images: list[str],
+        visibility: str,
+        is_original: bool,
+    ) -> dict:
+        payload = {
+            "run_id": run_id,
+            "title": title,
+            "content": content,
+            "topics": topics,
+            "images": images,
+            "visibility": visibility,
+            "is_original": is_original,
+        }
+        self.publish_calls.append(payload)
+        return {"message": "发布成功", "feed_id": "published-note-1"}
 
 
 class TestContentGenerator:
@@ -229,6 +255,39 @@ def test_complete_workflow_with_real_service_contracts() -> None:
     assert "已优化：缩短开头" in run["draft"]["body"]
     assert run["review"]["originality"] == 96
     assert run["review"]["issues"] == []
+
+    publish_payload = {
+        "confirmed": True,
+        "title": run["draft"]["title_options"][0],
+        "content": run["draft"]["publish_payload"]["content"],
+        "topics": run["draft"]["tags"],
+        "images": run["draft"]["publish_payload"]["images"],
+    }
+    unconfirmed = client.post(
+        f"/api/runs/{run['run_id']}/publish",
+        json={**publish_payload, "confirmed": False},
+    )
+    assert unconfirmed.status_code == 422
+    assert workflow.source.publish_calls == []
+
+    published = client.post(
+        f"/api/runs/{run['run_id']}/publish",
+        json=publish_payload,
+    )
+    assert published.status_code == 200, published.text
+    run = published.json()
+    assert run["publish_result"]["status"] == "published"
+    assert run["publish_result"]["account_name"] == "测试账号"
+    assert run["publish_result"]["image_count"] == 4
+    assert workflow.source.publish_calls[0]["images"] == publish_payload["images"]
+    assert workflow.source.publish_calls[0]["visibility"] == "公开可见"
+
+    duplicate = client.post(
+        f"/api/runs/{run['run_id']}/publish",
+        json=publish_payload,
+    )
+    assert duplicate.status_code == 422
+    assert len(workflow.source.publish_calls) == 1
 
 
 def test_feed_fallback_type_runs_a_fresh_keyword_search() -> None:

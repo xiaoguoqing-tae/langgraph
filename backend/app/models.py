@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 from typing import Any, Literal, TypedDict
+from urllib.parse import urlparse
 
 from pydantic import BaseModel, Field, field_validator
 
@@ -53,6 +54,38 @@ class ReviewOptimizationRequest(BaseModel):
     draft: dict[str, Any] | None = None
 
 
+class PublishRequest(BaseModel):
+    confirmed: Literal[True]
+    title: str = Field(min_length=1, max_length=20)
+    content: str = Field(min_length=1, max_length=5000)
+    topics: list[str] = Field(default_factory=list, max_length=10)
+    images: list[str] = Field(min_length=1, max_length=9)
+    visibility: Literal["公开可见", "仅自己可见", "仅互关好友可见"] = "公开可见"
+    is_original: bool = False
+
+    @field_validator("title", "content")
+    @classmethod
+    def strip_publish_text(cls, value: str) -> str:
+        return value.strip()
+
+    @field_validator("topics")
+    @classmethod
+    def normalize_topics(cls, value: list[str]) -> list[str]:
+        topics = [topic.strip().removeprefix("#").strip() for topic in value]
+        topics = [topic for topic in topics if topic]
+        return list(dict.fromkeys(topics))
+
+    @field_validator("images")
+    @classmethod
+    def validate_image_urls(cls, value: list[str]) -> list[str]:
+        images = list(dict.fromkeys(image.strip() for image in value if image.strip()))
+        if not images:
+            raise ValueError("至少需要一张发布图片")
+        if any(urlparse(image).scheme not in {"http", "https"} for image in images):
+            raise ValueError("发布图片必须是 HTTP 或 HTTPS 地址")
+        return images
+
+
 class TrendType(TypedDict):
     type_id: str
     source: str
@@ -95,5 +128,6 @@ class WorkflowState(TypedDict, total=False):
     selected_note_ids: list[str]
     draft: dict[str, Any]
     review: dict[str, Any]
+    publish_result: dict[str, Any]
     retry_count: int
     errors: list[dict[str, str]]

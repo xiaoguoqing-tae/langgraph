@@ -5,6 +5,7 @@ import json
 import math
 import re
 from datetime import datetime, timezone
+from pathlib import Path, PurePosixPath
 from typing import Any, Protocol
 from urllib.parse import urlencode
 
@@ -33,6 +34,17 @@ class ContentSource(Protocol):
 
     async def hydrate_notes(self, notes: list[Note], keywords: list[str]) -> list[Note]: ...
 
+    async def publish_image_text(
+        self,
+        run_id: str,
+        title: str,
+        content: str,
+        topics: list[str],
+        images: list[str],
+        visibility: str,
+        is_original: bool,
+    ) -> dict[str, Any]: ...
+
 
 class MCPContentSource:
     name = "xiaohongshu-mcp"
@@ -46,9 +58,16 @@ class MCPContentSource:
         ("清单合集", "清单", "用结构化清单提高信息密度和收藏价值。"),
     ]
 
-    def __init__(self, mcp_url: str) -> None:
+    def __init__(
+        self,
+        mcp_url: str,
+        publish_image_dir: str | Path | None = None,
+        container_image_dir: str = "/app/images",
+    ) -> None:
         self.mcp_url = mcp_url.rstrip("/")
         self.http_base_url = self.mcp_url.removesuffix("/mcp")
+        self.publish_image_dir = Path(publish_image_dir or "integrations/xiaohongshu-mcp/images")
+        self.container_image_dir = container_image_dir.rstrip("/")
         self._tool_cache: dict[str, Any] | None = None
         self._recent_cards: dict[str, dict[str, Any]] = {}
         self._recent_batches: dict[str, list[str]] = {}
@@ -454,8 +473,71 @@ class MCPContentSource:
             hydrated_notes.append(hydrated)
         return hydrated_notes  # type: ignore[return-value]
 
+    async def _download_publish_images(self, run_id: str, images: list[str]) -> list[str]:
+        safe_run_id = re.sub(r"[^a-zA-Z0-9_-]", "", run_id)[:64]
+        if not safe_run_id:
+            raise ValueError("发布任务 ID 无效")
+        self.publish_image_dir.mkdir(parents=True, exist_ok=True)
+        content_type_suffixes = {
+            "image/jpeg": ".jpg",
+            "image/png": ".png",
+            "image/webp": ".webp",
+            "image/gif": ".gif",
+        }
+        container_paths = []
+        headers = {
+            "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36",
+            "Referer": "https://www.xiaohongshu.com/",
+        }
+        async with httpx.AsyncClient(timeout=60, follow_redirects=True, headers=headers) as client:
+            for index, image_url in enumerate(images, start=1):
+                response = await client.get(image_url)
+                response.raise_for_status()
+                content_type = response.headers.get("content-type", "").split(";", 1)[0].lower()
+                if content_type not in content_type_suffixes:
+                    raise ValueError(f"第 {index} 张图片返回了无效类型: {content_type or '未知'}")
+                if len(response.content) > 20 * 1024 * 1024:
+                    raise ValueError(f"第 {index} 张图片超过 20MB")
+                digest = hashlib.sha256(image_url.encode("utf-8")).hexdigest()[:10]
+                filename = f"{safe_run_id}-{index:02d}-{digest}{content_type_suffixes[content_type]}"
+                destination = self.publish_image_dir / filename
+                destination.write_bytes(response.content)
+                container_paths.append(str(PurePosixPath(self.container_image_dir) / filename))
+        return container_paths
+
+    async def publish_image_text(
+        self,
+        run_id: str,
+        title: str,
+        content: str,
+        topics: list[str],
+        images: list[str],
+        visibility: str,
+        is_original: bool,
+    ) -> dict[str, Any]:
+        local_images = await self._download_publish_images(run_id, images)
+        tools = await self._tools()
+        publish_tool = self._find_tool(tools, ["publish_content"])
+        result = self._as_data(
+            await publish_tool.ainvoke(
+                {
+                    "title": title,
+                    "content": content,
+                    "images": local_images,
+                    "tags": topics,
+                    "visibility": visibility,
+                    "is_original": is_original,
+                }
+            )
+        )
+        return result if isinstance(result, dict) else {"result": result}
+
 
 def create_source(settings: Settings) -> ContentSource:
     if settings.source_mode != "mcp":
         raise RuntimeError("Only XHS_SOURCE_MODE=mcp is supported")
-    return MCPContentSource(settings.mcp_url)
+    return MCPContentSource(
+        settings.mcp_url,
+        settings.publish_image_dir,
+        settings.mcp_container_image_dir,
+    )
