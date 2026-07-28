@@ -40,9 +40,10 @@ const metrics = computed(() => [
 ]);
 const accountName = computed(() => store.config?.login?.account_name || store.profile.account_name || "当前登录账号");
 const isPublished = computed(() => store.publishResult?.status === "published");
+const titleLength = computed(() => Array.from(store.publishPayload?.title || "").length);
 const canPublish = computed(() => Boolean(
   store.publishPayload?.title
-  && store.publishPayload.title.length <= 20
+  && titleLength.value <= 20
   && store.publishPayload?.content
   && store.publishPayload?.images?.length
   && !isPublished.value,
@@ -242,7 +243,7 @@ function formatPublishedAt(value) {
 
         <div class="publish-confirm-content">
           <div class="publish-confirm-field">
-            <span>标题 <small :class="{ danger: store.publishPayload.title.length > 20 }">{{ store.publishPayload.title.length }} / 20</small></span>
+            <span>标题 <small :class="{ danger: titleLength > 20 }">{{ titleLength }} / 20</small></span>
             <strong>{{ store.publishPayload.title }}</strong>
           </div>
           <div class="publish-confirm-field">

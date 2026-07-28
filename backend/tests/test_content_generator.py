@@ -149,6 +149,23 @@ def test_finalize_draft_uses_titles_when_cover_options_are_missing() -> None:
     assert draft["selected_cover"] == "标题一"
 
 
+def test_finalize_draft_limits_generated_title_candidates() -> None:
+    long_title = "12345678901234567890extra"
+
+    draft = ContentGenerator._finalize_draft(
+        {
+            "title_options": [long_title, "short title"],
+            "selected_title": long_title,
+            "body": "publishable body",
+        }
+    )
+
+    assert draft["title_options"] == ["12345678901234567890", "short title"]
+    assert draft["selected_title"] == "12345678901234567890"
+    assert draft["publish_payload"]["title"] == "12345678901234567890"
+    assert all(len(title) <= 20 for title in draft["title_options"])
+
+
 def test_unwraps_nested_generated_draft() -> None:
     result = ContentGenerator._unwrap_draft_payload(
         {"post": {"title": "嵌套标题", "body": "嵌套正文"}}

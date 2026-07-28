@@ -8,7 +8,7 @@ from typing import Any
 import httpx
 
 from .config import Settings
-from .models import Note, TrendType
+from .models import PUBLISH_TITLE_MAX_LENGTH, Note, TrendType
 
 
 class ContentGenerator:
@@ -95,6 +95,8 @@ class ContentGenerator:
                     "Apply every supplied review issue and return one complete, publication-ready "
                     "Xiaohongshu image-text post as JSON. Return title_options (5), cover_options (3), "
                     "selected_title, selected_cover, body, storyboard, tags, cta, and strategies. "
+                    f"Every title in title_options and selected_title must be no more than "
+                    f"{PUBLISH_TITLE_MAX_LENGTH} Unicode characters, including punctuation and emoji. "
                     "Preserve useful content and the user's edits outside the requested changes. Every "
                     "field must match the account profile and selected content type. Use reference notes "
                     "only for abstract structure and rhythm; do not copy wording, invent experience, or "
@@ -262,6 +264,8 @@ class ContentGenerator:
                 "summarize abstract strategies. Create a new topic-specific article for the supplied account, "
                 "without copying sentences, unique anecdotes, data, or claims from the references. Return "
                 "title_options (5), cover_options (3), body, storyboard, tags, cta, strategies, and visual_pages. "
+                f"Every title in title_options must be no more than {PUBLISH_TITLE_MAX_LENGTH} Unicode "
+                "characters, including punctuation and emoji. "
                 "visual_pages must contain one item for every source_images_to_reuse item and preserve its "
                 "image_key exactly; each item contains image_key, role, overlay_text, caption, and layout. The "
                 "actual source images will be reused directly, so write overlay text and captions that match the "
@@ -394,15 +398,24 @@ class ContentGenerator:
                 result.append(text)
         return result
 
+    @staticmethod
+    def _limit_title(value: str) -> str:
+        return value[:PUBLISH_TITLE_MAX_LENGTH].rstrip()
+
     @classmethod
     def _finalize_draft(cls, draft: dict[str, Any]) -> dict[str, Any]:
-        title_options = cls._string_list(
+        raw_title_options = cls._string_list(
             draft.get("title_options")
             or draft.get("titles")
             or draft.get("title")
             or draft.get("selected_title"),
             ("title", "text", "value", "content"),
         )[:5]
+        title_options = list(dict.fromkeys(
+            limited
+            for title in raw_title_options
+            if (limited := cls._limit_title(title))
+        ))[:5]
         cover_options = cls._string_list(
             draft.get("cover_options")
             or draft.get("covers")
@@ -432,7 +445,10 @@ class ContentGenerator:
             draft.get("strategies"),
             ("strategy", "title", "detail", "description", "content", "text"),
         )[:8]
-        selected_title = cls._value_text(draft.get("selected_title")) or title_options[0]
+        raw_selected_title = cls._value_text(draft.get("selected_title"))
+        selected_title = cls._limit_title(raw_selected_title) if raw_selected_title else title_options[0]
+        if selected_title not in title_options:
+            title_options = [selected_title, *title_options][:5]
         selected_cover = cls._value_text(draft.get("selected_cover")) or cover_options[0]
         visual_pages = [
             {

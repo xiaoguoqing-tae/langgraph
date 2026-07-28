@@ -6,6 +6,9 @@ from urllib.parse import urlparse
 from pydantic import BaseModel, Field, field_validator
 
 
+PUBLISH_TITLE_MAX_LENGTH = 20
+
+
 class AccountProfile(BaseModel):
     account_name: str = Field(min_length=2, max_length=40)
     niche: str = Field(min_length=2, max_length=40)
@@ -56,7 +59,7 @@ class ReviewOptimizationRequest(BaseModel):
 
 class PublishRequest(BaseModel):
     confirmed: Literal[True]
-    title: str = Field(min_length=1, max_length=20)
+    title: str = Field(min_length=1, max_length=PUBLISH_TITLE_MAX_LENGTH)
     content: str = Field(min_length=1, max_length=5000)
     topics: list[str] = Field(default_factory=list, max_length=10)
     images: list[str] = Field(min_length=1, max_length=9)
