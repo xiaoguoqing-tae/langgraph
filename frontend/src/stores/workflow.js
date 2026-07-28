@@ -44,6 +44,7 @@ export const useWorkflowStore = defineStore("workflow", () => {
   const notes = computed(() => run.value?.candidate_notes || []);
   const draft = computed(() => run.value?.draft || null);
   const review = computed(() => run.value?.review || null);
+  const publishResult = computed(() => run.value?.publish_result || null);
   const isReady = computed(() => Boolean(config.value?.ready));
   const readinessIssues = computed(() => config.value?.issues || []);
   const currentTitle = computed(() => draft.value?.title_options?.[activeTitleIndex.value] || draft.value?.selected_title || "");
@@ -154,6 +155,23 @@ export const useWorkflowStore = defineStore("workflow", () => {
     return run.value;
   }
 
+  async function publishRun(payload) {
+    if (!run.value?.run_id || !publishPayload.value) return null;
+    run.value = normalizeRun(await withLoading(
+      "正在准备图片并发布到小红书",
+      () => api.publish(run.value.run_id, {
+        confirmed: true,
+        title: payload.title,
+        content: payload.content,
+        topics: payload.topics,
+        images: payload.images,
+        visibility: payload.visibility || "公开可见",
+        is_original: Boolean(payload.is_original),
+      }),
+    ));
+    return run.value;
+  }
+
   function updateBody(value) { if (run.value?.draft) run.value.draft.body = value; }
   function reset() {
     run.value = null; selectedTypeId.value = ""; selectedNoteIds.value = [];
@@ -163,7 +181,7 @@ export const useWorkflowStore = defineStore("workflow", () => {
   return {
     profile, run, config, loginQr, loading, loadingLabel, error, selectedTypeId, selectedNoteIds,
     customType, typeMode, activeTitleIndex, activeCoverIndex, trendTypes, notes, draft,
-    review, isReady, readinessIssues, currentTitle, currentCover, publishPayload, publishText,
-    loadConfig, loadLoginQr, start, chooseType, toggleNote, chooseNotes, optimizeReview, updateBody, reset,
+    review, publishResult, isReady, readinessIssues, currentTitle, currentCover, publishPayload, publishText,
+    loadConfig, loadLoginQr, start, chooseType, toggleNote, chooseNotes, optimizeReview, publishRun, updateBody, reset,
   };
 });
