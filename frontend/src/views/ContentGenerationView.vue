@@ -4,6 +4,7 @@ import { ref } from "vue";
 import { useRouter } from "vue-router";
 import { useWorkflowStore } from "../stores/workflow";
 import { copyText } from "../utils/clipboard";
+import { assetUrl } from "../utils/normalize";
 const router = useRouter(); const store = useWorkflowStore(); const copied = ref(false);
 async function copyPost() { await copyText(store.publishText); copied.value = true; setTimeout(() => (copied.value = false), 1400); }
 </script>
@@ -21,7 +22,7 @@ async function copyPost() { await copyText(store.publishText); copied.value = tr
         <div class="visual-pages-grid">
           <figure v-for="(page, index) in store.draft.visual_pages" :key="page.image_key" class="visual-page">
             <div class="visual-page-media">
-              <img :src="page.image_url" :alt="`${page.source_note_title} 第 ${page.source_image_index + 1} 张图`" loading="lazy" />
+              <img :src="assetUrl(page.image_url)" :alt="`${page.source_note_title} 第 ${page.source_image_index + 1} 张图`" loading="lazy" referrerpolicy="no-referrer" />
               <span class="visual-page-number">{{ index + 1 }}</span>
               <strong v-if="page.overlay_text" class="visual-page-overlay">{{ page.overlay_text }}</strong>
             </div>
@@ -41,7 +42,7 @@ async function copyPost() { await copyText(store.publishText); copied.value = tr
       <div class="strategy-list"><div v-for="(item, index) in store.draft.strategies" :key="item"><span>{{ index + 1 }}</span><p>{{ item }}</p></div></div>
       <div class="strategy-block"><span>图片分镜</span><ol><li v-for="item in store.draft.storyboard" :key="item">{{ item }}</li></ol></div>
       <div class="strategy-block"><span>评论引导</span><p>{{ store.draft.cta }}</p></div>
-      <div class="reference-thumbs"><img v-for="note in store.notes.filter(item => store.run.selected_note_ids.includes(item.note_id))" :key="note.note_id" :src="note.cover_url" :alt="note.title" /></div>
+      <div class="reference-thumbs"><img v-for="note in store.notes.filter(item => store.run.selected_note_ids.includes(item.note_id))" :key="note.note_id" :src="assetUrl(note.cover_url)" :alt="note.title" referrerpolicy="no-referrer" /></div>
     </aside>
   </section>
 </template>

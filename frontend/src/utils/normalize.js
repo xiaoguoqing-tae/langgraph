@@ -7,6 +7,14 @@ export function valueText(value) {
   return String(value).trim();
 }
 
+export function assetUrl(value) {
+  const url = valueText(value);
+  if (url.startsWith("http://") && url.includes("xhscdn.com/")) {
+    return `https://${url.slice("http://".length)}`;
+  }
+  return url;
+}
+
 export function stringList(value, keys) {
   if (value == null) return [];
   if (typeof value === "string") {
@@ -31,7 +39,7 @@ export function normalizeDraft(draft) {
     ? draft.visual_pages.filter((page) => page && typeof page === "object" && valueText(page.image_url)).map((page) => ({
       ...page,
       image_key: valueText(page.image_key),
-      image_url: valueText(page.image_url),
+      image_url: assetUrl(page.image_url),
       source_note_id: valueText(page.source_note_id),
       source_note_title: valueText(page.source_note_title),
       source_url: valueText(page.source_url),
@@ -61,7 +69,11 @@ export function normalizeRun(value) {
     ...value,
     draft: normalizeDraft(value.draft),
     trend_types: Array.isArray(value.trend_types) ? value.trend_types : [],
-    candidate_notes: Array.isArray(value.candidate_notes) ? value.candidate_notes : [],
+    candidate_notes: Array.isArray(value.candidate_notes) ? value.candidate_notes.map((note) => ({
+      ...note,
+      cover_url: assetUrl(note.cover_url),
+      image_urls: Array.isArray(note.image_urls) ? note.image_urls.map(assetUrl).filter(Boolean) : [],
+    })) : [],
     selected_note_ids: Array.isArray(value.selected_note_ids) ? value.selected_note_ids : [],
     review: value.review ? {
       ...value.review,

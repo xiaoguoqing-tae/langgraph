@@ -9,6 +9,15 @@ def test_parse_xiaohongshu_counts() -> None:
     assert MCPContentSource._parse_count("2,345") == 2_345
 
 
+def test_xiaohongshu_cdn_urls_use_https() -> None:
+    assert MCPContentSource._cover_url(
+        "http://sns-webpic-qc.xhscdn.com/path/image.webp"
+    ) == "https://sns-webpic-qc.xhscdn.com/path/image.webp"
+    assert MCPContentSource._cover_url(
+        {"urlDefault": "http://sns-webpic.xhscdn.com/path/cover.webp"}
+    ) == "https://sns-webpic.xhscdn.com/path/cover.webp"
+
+
 def test_normalize_official_search_feed_shape() -> None:
     item = {
         "id": "note-123",

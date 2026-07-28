@@ -138,16 +138,22 @@ class MCPContentSource:
 
     @staticmethod
     def _cover_url(value: Any) -> str:
+        def secure_url(url: Any) -> str:
+            text = str(url or "")
+            if text.startswith("http://") and "xhscdn.com/" in text:
+                return f"https://{text.removeprefix('http://')}"
+            return text
+
         if isinstance(value, str):
-            return value
+            return secure_url(value)
         if not isinstance(value, dict):
             return ""
         for key in ("urlDefault", "url", "urlPre"):
             if value.get(key):
-                return str(value[key])
+                return secure_url(value[key])
         for item in value.get("infoList") or []:
             if isinstance(item, dict) and item.get("url"):
-                return str(item["url"])
+                return secure_url(item["url"])
         return ""
 
     @classmethod

@@ -3,6 +3,7 @@ import { ArrowRight, Bookmark, Check, ExternalLink, Heart, MessageCircle, Refres
 import { computed, ref } from "vue";
 import { useRouter } from "vue-router";
 import { useWorkflowStore } from "../stores/workflow";
+import { assetUrl } from "../utils/normalize";
 const router = useRouter(); const store = useWorkflowStore(); const sort = ref("综合排序");
 const canContinue = computed(() => store.selectedNoteIds.length >= 1);
 function number(value) { return value >= 10000 ? `${(value / 10000).toFixed(1)}w` : value; }
@@ -15,7 +16,7 @@ async function submit() { await store.chooseNotes(); router.push("/compose"); }
     <div class="note-grid">
       <article v-for="note in store.notes" :key="note.note_id" class="note-card" :class="{ selected: store.selectedNoteIds.includes(note.note_id), locked: store.selectedNoteIds.length >= 4 && !store.selectedNoteIds.includes(note.note_id) }">
         <button class="note-select" :aria-label="`选择 ${note.title}`" :disabled="store.selectedNoteIds.length >= 4 && !store.selectedNoteIds.includes(note.note_id)" @click="store.toggleNote(note.note_id)"><Check :size="15" /></button>
-        <img :src="note.cover_url" :alt="note.title" />
+        <img :src="assetUrl(note.cover_url)" :alt="note.title" referrerpolicy="no-referrer" />
         <div class="note-content"><div class="note-score">爆款分 {{ note.viral_score }}</div><h3>{{ note.title }}</h3><div class="note-author"><span>{{ note.author_name }}</span><span>{{ note.published_at }}</span></div><div class="note-stats"><span><Heart :size="14" />{{ number(note.likes) }}</span><span><Bookmark :size="14" />{{ number(note.collects) }}</span><span><MessageCircle :size="14" />{{ number(note.comments) }}</span></div><p>{{ note.match_reason }}</p><a :href="note.url" target="_blank" rel="noreferrer">查看原文 <ExternalLink :size="13" /></a></div>
       </article>
     </div>
