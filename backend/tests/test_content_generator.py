@@ -136,6 +136,27 @@ def test_finalize_draft_flattens_structured_model_fields() -> None:
     assert draft["strategies"][0] == "开头：先给结论"
 
 
+def test_finalize_draft_uses_titles_when_cover_options_are_missing() -> None:
+    draft = ContentGenerator._finalize_draft(
+        {
+            "titles": ["标题一", "标题二", "标题三", "标题四"],
+            "body": "完整正文",
+        }
+    )
+
+    assert draft["title_options"] == ["标题一", "标题二", "标题三", "标题四"]
+    assert draft["cover_options"] == ["标题一", "标题二", "标题三"]
+    assert draft["selected_cover"] == "标题一"
+
+
+def test_unwraps_nested_generated_draft() -> None:
+    result = ContentGenerator._unwrap_draft_payload(
+        {"post": {"title": "嵌套标题", "body": "嵌套正文"}}
+    )
+
+    assert result == {"title": "嵌套标题", "body": "嵌套正文"}
+
+
 def test_optimize_finalizes_structured_model_response() -> None:
     generator = ContentGenerator(SimpleNamespace(llm_mode="api", llm_api_key="test"))
 

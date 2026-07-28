@@ -66,7 +66,9 @@ class ContentGenerator:
         selected_type: TrendType,
         notes: list[Note],
     ) -> dict[str, Any]:
-        draft = await self._generate_with_api(profile, selected_type, notes)
+        draft = self._unwrap_draft_payload(
+            await self._generate_with_api(profile, selected_type, notes)
+        )
         draft = self._attach_source_images(draft, notes)
         return self._finalize_draft(draft)
 
@@ -100,11 +102,7 @@ class ContentGenerator:
                 ),
             },
         )
-        for key in ("optimized_draft", "draft", "optimized_post", "post"):
-            nested = result.get(key)
-            if isinstance(nested, dict):
-                result = nested
-                break
+        result = self._unwrap_draft_payload(result)
 
         merged = {**draft, **result}
         if "title_options" in result and "selected_title" not in result:
@@ -354,6 +352,14 @@ class ContentGenerator:
             )
         return str(value).strip()
 
+    @staticmethod
+    def _unwrap_draft_payload(result: dict[str, Any]) -> dict[str, Any]:
+        for key in ("optimized_draft", "draft", "optimized_post", "post", "content"):
+            nested = result.get(key)
+            if isinstance(nested, dict):
+                return nested
+        return result
+
     @classmethod
     def _string_list(cls, value: Any, item_keys: tuple[str, ...]) -> list[str]:
         if value is None:
@@ -391,15 +397,23 @@ class ContentGenerator:
     @classmethod
     def _finalize_draft(cls, draft: dict[str, Any]) -> dict[str, Any]:
         title_options = cls._string_list(
-            draft.get("title_options"), ("title", "text", "value", "content")
+            draft.get("title_options")
+            or draft.get("titles")
+            or draft.get("title")
+            or draft.get("selected_title"),
+            ("title", "text", "value", "content"),
         )[:5]
         cover_options = cls._string_list(
-            draft.get("cover_options"), ("text", "title", "copy", "content")
+            draft.get("cover_options")
+            or draft.get("covers")
+            or draft.get("cover_text")
+            or draft.get("selected_cover"),
+            ("text", "title", "copy", "content"),
         )[:3]
         if not title_options:
             raise ValueError("Generated draft is missing title_options")
         if not cover_options:
-            raise ValueError("Generated draft is missing cover_options")
+            cover_options = title_options[:3]
 
         body = cls._value_text(draft.get("body"))
         if not body:

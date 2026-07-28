@@ -257,3 +257,50 @@ def test_feed_fallback_type_runs_a_fresh_keyword_search() -> None:
     )
 
     assert workflow.source.last_sample_note_ids == []
+
+
+def test_generation_can_retry_after_invalid_model_draft(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    created = client.post(
+        "/api/runs",
+        json={
+            "profile": {
+                "account_name": "重试测试账号",
+                "niche": "职场穿搭",
+                "target_audience": "职场新人",
+                "persona": "实用顾问",
+                "tone": "直接",
+                "knowledge": "基础搭配",
+                "forbidden_claims": "不编造体验",
+                "trend_window_days": 7,
+            }
+        },
+    )
+    run = created.json()
+    typed = client.post(
+        f"/api/runs/{run['run_id']}/type",
+        json={"mode": "recommended", "type_id": run["trend_types"][0]["type_id"]},
+    )
+    run = typed.json()
+
+    original_generate = workflow.generator.generate
+    attempts = 0
+
+    async def fail_once(profile: dict, selected_type: dict, notes: list[dict]) -> dict:
+        nonlocal attempts
+        attempts += 1
+        if attempts == 1:
+            raise ValueError("Generated draft is missing cover_options")
+        return await original_generate(profile, selected_type, notes)
+
+    monkeypatch.setattr(workflow.generator, "generate", fail_once)
+    payload = {"note_ids": [run["candidate_notes"][0]["note_id"]]}
+
+    failed = client.post(f"/api/runs/{run['run_id']}/notes", json=payload)
+    assert failed.status_code == 422
+
+    retried = client.post(f"/api/runs/{run['run_id']}/notes", json=payload)
+    assert retried.status_code == 200, retried.text
+    assert retried.json()["stage"] == "completed"
+    assert attempts == 2

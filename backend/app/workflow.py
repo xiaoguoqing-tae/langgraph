@@ -185,7 +185,13 @@ async def resume_run(run_id: str, payload: dict) -> dict:
     snapshot = await graph.aget_state(config)
     if not snapshot.values:
         raise KeyError(run_id)
-    await graph.ainvoke(Command(resume=payload), config)
+    has_interrupt = any(task.interrupts for task in snapshot.tasks)
+    if has_interrupt:
+        await graph.ainvoke(Command(resume=payload), config)
+    elif snapshot.next:
+        await graph.ainvoke(None, config)
+    else:
+        raise ValueError("当前运行没有可继续的步骤")
     return snapshot_payload(await graph.aget_state(config))
 
 
