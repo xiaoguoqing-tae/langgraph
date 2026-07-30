@@ -57,6 +57,24 @@ class ReviewOptimizationRequest(BaseModel):
     draft: dict[str, Any] | None = None
 
 
+class LLMConfigRequest(BaseModel):
+    model: str = Field(default="", max_length=120)
+    base_url: str = Field(default="", max_length=500)
+    api_key: str = Field(default="", max_length=500)
+
+    @field_validator("model", "base_url", "api_key")
+    @classmethod
+    def strip_llm_config(cls, value: str) -> str:
+        return value.strip()
+
+    @field_validator("base_url")
+    @classmethod
+    def validate_base_url(cls, value: str) -> str:
+        if value and urlparse(value).scheme not in {"http", "https"}:
+            raise ValueError("API Base URL must use HTTP or HTTPS")
+        return value
+
+
 class PublishRequest(BaseModel):
     confirmed: Literal[True]
     title: str = Field(min_length=1, max_length=PUBLISH_TITLE_MAX_LENGTH)

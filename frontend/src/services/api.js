@@ -15,6 +15,7 @@ async function request(path, options = {}) {
 
 export const api = {
   config: () => request("/config/status"),
+  updateLlmConfig: (config) => request("/config/llm", { method: "PUT", body: JSON.stringify(config) }),
   loginQr: () => request("/config/login/qrcode"),
   createRun: (profile) => request("/runs", { method: "POST", body: JSON.stringify({ profile }) }),
   getRun: (runId) => request(`/runs/${runId}`),

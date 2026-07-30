@@ -104,6 +104,11 @@ export const useWorkflowStore = defineStore("workflow", () => {
     return loginQr.value;
   }
 
+  async function saveLlmConfig(payload) {
+    config.value = await withLoading("正在保存内容模型配置", () => api.updateLlmConfig(payload));
+    return config.value;
+  }
+
   async function start() {
     if (!isReady.value) throw new Error(readinessIssues.value.join("；") || "真实服务尚未就绪");
     run.value = normalizeRun(await withLoading("正在搜索近期内容并分析爆款类型", () => api.createRun(profile.value)));
@@ -182,6 +187,6 @@ export const useWorkflowStore = defineStore("workflow", () => {
     profile, run, config, loginQr, loading, loadingLabel, error, selectedTypeId, selectedNoteIds,
     customType, typeMode, activeTitleIndex, activeCoverIndex, trendTypes, notes, draft,
     review, publishResult, isReady, readinessIssues, currentTitle, currentCover, publishPayload, publishText,
-    loadConfig, loadLoginQr, start, chooseType, toggleNote, chooseNotes, optimizeReview, publishRun, updateBody, reset,
+    loadConfig, loadLoginQr, saveLlmConfig, start, chooseType, toggleNote, chooseNotes, optimizeReview, publishRun, updateBody, reset,
   };
 });

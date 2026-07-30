@@ -4,7 +4,7 @@ from fastapi import FastAPI, HTTPException
 from fastapi.middleware.cors import CORSMiddleware
 
 from .config import settings
-from .models import CreateRunRequest, NoteSelection, PublishRequest, ReviewOptimizationRequest, TypeSelection
+from .models import CreateRunRequest, LLMConfigRequest, NoteSelection, PublishRequest, ReviewOptimizationRequest, TypeSelection
 from .workflow import get_run, optimize_run, publish_run, resume_run, source, start_run
 
 
@@ -37,6 +37,12 @@ async def runtime_status() -> dict:
             "model": settings.llm_model,
             "base_url": settings.llm_base_url,
             "configured": bool(settings.llm_api_key) and settings.llm_mode == "api",
+            "config_source": getattr(settings, "llm_config_source", "env"),
+            "key_source": getattr(
+                settings,
+                "llm_key_source",
+                "env" if settings.llm_api_key else "none",
+            ),
         },
     }
 
@@ -55,6 +61,16 @@ async def health() -> dict:
 
 @app.get("/api/config/status")
 async def config_status() -> dict:
+    return await runtime_status()
+
+
+@app.put("/api/config/llm")
+async def update_llm_config(request: LLMConfigRequest) -> dict:
+    settings.configure_llm(
+        model=request.model,
+        base_url=request.base_url,
+        api_key=request.api_key,
+    )
     return await runtime_status()
 
 

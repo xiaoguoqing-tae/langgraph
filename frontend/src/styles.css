@@ -366,7 +366,11 @@ a { color: inherit; }
 .status-list dd { margin: 0; overflow: hidden; font-size: 10px; font-weight: 600; text-overflow: ellipsis; white-space: nowrap; }
 .config-field { display: grid; gap: 5px; margin-top: 11px; }
 .config-field input { height: 36px; padding: 0 10px; color: #5f566c; font-size: 10px; }
+.config-field input:focus { border-color: var(--purple); outline: 0; box-shadow: 0 0 0 3px rgba(140,77,232,.1); }
 .safe-key { display: flex; align-items: center; gap: 6px; margin-top: 11px; color: #37746d; font-size: 9px; }
+.config-actions { display: grid; grid-template-columns: 1fr 1fr; gap: 7px; margin-top: 12px; }
+.config-actions button { min-width: 0; padding: 0 8px; }
+.config-error { margin-top: 9px; color: #a12f43; font-size: 9px; line-height: 1.45; }
 .status-refresh { width: 100%; }
 
 .loading-overlay { position: fixed; z-index: 20; inset: 0; display: grid; place-items: center; padding: 20px; background: rgba(51,44,70,.26); backdrop-filter: blur(6px); }

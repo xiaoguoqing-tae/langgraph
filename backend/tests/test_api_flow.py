@@ -176,8 +176,19 @@ def real_service_test_doubles(monkeypatch: pytest.MonkeyPatch) -> None:
         llm_model="test-model",
         llm_base_url="https://example.com/v1",
         llm_api_key="test-key",
+        llm_config_source="env",
+        llm_key_source="env",
         mcp_url="http://127.0.0.1:18060/mcp",
     )
+
+    def configure_llm(*, model: str, base_url: str, api_key: str) -> None:
+        fake_settings.llm_model = model or "test-model"
+        fake_settings.llm_base_url = base_url or "https://example.com/v1"
+        fake_settings.llm_api_key = api_key or "test-key"
+        fake_settings.llm_config_source = "custom" if model or base_url else "env"
+        fake_settings.llm_key_source = "custom" if api_key else "env"
+
+    fake_settings.configure_llm = configure_llm
     monkeypatch.setattr(workflow, "source", source)
     monkeypatch.setattr(workflow, "generator", generator)
     monkeypatch.setattr(main, "source", source)
@@ -185,6 +196,30 @@ def real_service_test_doubles(monkeypatch: pytest.MonkeyPatch) -> None:
 
 
 client = TestClient(main.app)
+
+
+def test_runtime_llm_config_uses_env_key_when_key_is_blank() -> None:
+    response = client.put(
+        "/api/config/llm",
+        json={
+            "model": "custom-model",
+            "base_url": "https://custom.example.com/v1",
+            "api_key": "",
+        },
+    )
+
+    assert response.status_code == 200
+    llm = response.json()["llm"]
+    assert llm == {
+        "mode": "api",
+        "model": "custom-model",
+        "base_url": "https://custom.example.com/v1",
+        "configured": True,
+        "config_source": "custom",
+        "key_source": "env",
+    }
+    assert "api_key" not in response.json()
+    assert "test-key" not in response.text
 
 
 def test_complete_workflow_with_real_service_contracts() -> None:
